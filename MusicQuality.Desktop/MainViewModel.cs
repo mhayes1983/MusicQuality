@@ -233,7 +233,7 @@ public sealed partial class MainViewModel : ObservableObject
             HasOutput = lastOutputs.Count > 0;
 
             var what = summary.Cancelled ? "Cancelled after" : "Done:";
-            Status = $"{what} {summary.Scanned:N0} files scanned in {summary.Elapsed:m\\:ss} · {summary.Flagged.Count:N0} flagged · " +
+            Status = $"{what} {summary.Scanned:N0} files scanned in {CsvReportWriter.FormatDuration(summary.Elapsed)} ·{summary.Flagged.Count:N0} flagged · " +
                      $"{summary.Unreadable:N0} unreadable. Saved {string.Join(" and ", lastOutputs.Select(Path.GetFileName))}" +
                      (summary.Cancelled ? " (partial list)." : ".");
         }
@@ -246,6 +246,18 @@ public sealed partial class MainViewModel : ObservableObject
             IsListing = false;
             IsScanning = false;
         }
+    }
+
+    /// <summary>
+    /// Cancels a running scan and completes once it has finished, including writing what it found.
+    /// Never throws: the scan reports its own failures in <see cref="Status"/>.
+    /// </summary>
+    public Task StopScanAsync()
+    {
+        if (!IsScanning) return Task.CompletedTask;
+        ScanCancelCommand.Execute(null);
+        Status = "Cancelling and saving what was found…";
+        return ScanCommand.ExecutionTask ?? Task.CompletedTask;
     }
 
     private bool CanOpenOutputFolder() => HasOutput && !IsScanning;

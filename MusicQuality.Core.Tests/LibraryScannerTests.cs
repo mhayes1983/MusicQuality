@@ -23,6 +23,37 @@ public class LibraryScannerTests
         _ => TestSupport.Lossless(16, path: path),
     };
 
+    /// <summary>Makes a directory junction, which needs no admin rights (unlike a symbolic link).</summary>
+    private static void CreateJunction(string link, string target)
+    {
+        using var mklink = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+            "cmd.exe", ["/c", "mklink", "/J", link, target]) { CreateNoWindow = true, RedirectStandardOutput = true })!;
+        mklink.WaitForExit();
+        Assert.True(Directory.Exists(link), "Couldn't create the junction.");
+    }
+
+    [Fact]
+    public async Task JunctionLoopsAreListedOnce()
+    {
+        using var folder = new TempFolder();
+        folder.File(@"A\low.mp3");
+        var outside = new TempFolder();
+        using (outside)
+        {
+            outside.File("high.mp3");
+            CreateJunction(Path.Combine(folder.Path, @"A\back"), folder.Path);   // loop to the root
+            CreateJunction(Path.Combine(folder.Path, "again"), Path.Combine(folder.Path, "A")); // second way in
+            CreateJunction(Path.Combine(folder.Path, "linked"), outside.Path);  // a real folder elsewhere
+            var probe = new FakeProbe(ByName);
+
+            var summary = await new LibraryScanner(probe).ScanAsync(folder.Path, new() { MinBitrateKbps = 256 });
+
+            Assert.Equal(2, probe.Calls);
+            Assert.Equal(2, summary.Scanned);
+            Assert.Single(summary.Flagged);
+        }
+    }
+
     [Fact]
     public async Task FlagsLowQualityFilesInSubfolders()
     {

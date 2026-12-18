@@ -18,6 +18,8 @@ public sealed record AudioInfo
     public string? Album { get; init; }
     public string? Title { get; init; }
     public string? Error { get; init; }
+    /// <summary>Set when the file could be read but TagLib found signs of damage. Its details are still checked as usual.</summary>
+    public string? Damage { get; init; }
 
     public bool IsReadable => Error is null;
 

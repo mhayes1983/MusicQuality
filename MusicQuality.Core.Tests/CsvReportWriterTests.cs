@@ -36,6 +36,18 @@ public class CsvReportWriterTests
         Assert.Equal("Artist,Song,Full Path\r\n\"Crosby, Stills & Nash\",\"Say \"\"Hi\"\"\nAgain\",C:\\Música\\é.mp3\r\n", csv);
     }
 
+    [Theory]
+    [InlineData("=HYPERLINK(\"http://example.invalid\",\"x\")", "\"'=HYPERLINK(\"\"http://example.invalid\"\",\"\"x\"\")\"")]
+    [InlineData("+1", "'+1")]
+    [InlineData("-Band-", "'-Band-")]
+    [InlineData("@Handle", "'@Handle")]
+    [InlineData("A=B", "A=B")]
+    public void TagsThatLookLikeFormulasAreWrittenAsText(string artist, string expectedCell)
+    {
+        var info = TestSupport.Lossy(128) with { Artist = artist };
+        Assert.Equal($"Artist\r\n{expectedCell}\r\n", Write(CsvColumns.Artist, new ScanResult(info, ["x"])));
+    }
+
     [Fact]
     public void UntaggedFilesUseFileName()
     {
@@ -60,6 +72,7 @@ public class CsvReportWriterTests
     [InlineData(59, "0:59")]
     [InlineData(200, "3:20")]
     [InlineData(3725, "1:02:05")]
+    [InlineData(90061, "25:01:01")]
     public void FormatsDurations(int seconds, string expected) =>
         Assert.Equal(expected, CsvReportWriter.FormatDuration(TimeSpan.FromSeconds(seconds)));
 }

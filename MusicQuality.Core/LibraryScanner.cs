@@ -42,12 +42,7 @@ public sealed class LibraryScanner(IAudioProbe probe, int maxParallelism = 4)
             var files = await Task.Run(() =>
             {
                 var list = new List<string>();
-                foreach (var file in Directory.EnumerateFiles(root, "*", new EnumerationOptions
-                {
-                    RecurseSubdirectories = true,
-                    IgnoreInaccessible = true,
-                    AttributesToSkip = FileAttributes.System,
-                }))
+                foreach (var file in ListFiles(root))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     if (!AudioFormats.IsAudioFile(file)) continue;
@@ -90,5 +85,60 @@ public sealed class LibraryScanner(IAudioProbe probe, int maxParallelism = 4)
 
         var sorted = results.OrderBy(r => r.Info.Path, StringComparer.OrdinalIgnoreCase).ToList();
         return new ScanSummary(sorted, scanned, unreadable, cancelled, clock.Elapsed);
+    }
+
+    private static readonly EnumerationOptions OneLevel = new()
+    {
+        RecurseSubdirectories = false,
+        IgnoreInaccessible = true,
+        AttributesToSkip = FileAttributes.System,
+    };
+
+    /// <summary>
+    /// Every file under the folder, each real folder visited once. .NET's own recursion follows junctions and
+    /// symbolic links blindly, so a link back to a parent folder would list the same files over and over. Here a
+    /// linked folder is followed only if the folder it points to hasn't been listed already.
+    /// </summary>
+    private static IEnumerable<string> ListFiles(string root)
+    {
+        var rootPath = Path.GetFullPath(root);
+        var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var pending = new Stack<(string Path, string Real)>();
+        pending.Push((rootPath, RealPath(new DirectoryInfo(rootPath), parentReal: null) ?? rootPath));
+
+        while (pending.Count > 0)
+        {
+            var (folder, real) = pending.Pop();
+            if (!visited.Add(Path.TrimEndingDirectorySeparator(real)))
+                continue;
+
+            foreach (var file in Directory.EnumerateFiles(folder, "*", OneLevel))
+                yield return file;
+
+            // Pushed in reverse so folders are listed in their natural order.
+            var subfolders = new List<(string, string)>();
+            foreach (var sub in new DirectoryInfo(folder).EnumerateDirectories("*", OneLevel))
+            {
+                if (RealPath(sub, real) is { } subReal)
+                    subfolders.Add((sub.FullName, subReal));
+            }
+            for (var i = subfolders.Count - 1; i >= 0; i--)
+                pending.Push(subfolders[i]);
+        }
+    }
+
+    /// <summary>Where a folder really is: a link's final target, otherwise its name under the parent's real path. Null for a broken link.</summary>
+    private static string? RealPath(DirectoryInfo folder, string? parentReal)
+    {
+        try
+        {
+            if (folder.LinkTarget is not null)
+                return folder.ResolveLinkTarget(returnFinalTarget: true) is { } target && Directory.Exists(target.FullName) ? target.FullName : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+        return parentReal is null ? folder.FullName : Path.Combine(parentReal, folder.Name);
     }
 }

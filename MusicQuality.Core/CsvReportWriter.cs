@@ -32,29 +32,46 @@ public static class CsvReportWriter
         if (chosen.Length == 0)
             throw new ArgumentException("Choose at least one CSV column.", nameof(columns));
 
-        writer.Write(string.Join(",", chosen.Select(c => Escape(c.Header))));
+        writer.Write(string.Join(",", chosen.Select(c => Quote(c.Header))));
         writer.Write("\r\n");
         foreach (var result in results)
         {
-            writer.Write(string.Join(",", chosen.Select(c => Escape(c.Value(result)))));
+            writer.Write(string.Join(",", chosen.Select(c => Cell(c.Value(result)))));
             writer.Write("\r\n");
         }
     }
 
-    /// <summary>Writes UTF-8 with a byte order mark, so Excel reads accented names correctly.</summary>
+    /// <summary>
+    /// Writes UTF-8 with a byte order mark, so Excel reads accented names correctly. The file must not exist yet:
+    /// reports never overwrite each other.
+    /// </summary>
     public static void WriteFile(string path, IEnumerable<ScanResult> results, CsvColumns columns)
     {
-        using var writer = new StreamWriter(path, false, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+        using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
+        using var writer = new StreamWriter(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
         Write(writer, results, columns);
     }
 
-    public static string FormatDuration(TimeSpan duration) =>
-        duration.TotalHours >= 1
-            ? duration.ToString(@"h\:mm\:ss", CultureInfo.InvariantCulture)
+    /// <summary>"m:ss" under an hour, otherwise "h:mm:ss" with the total hours, so long times never wrap.</summary>
+    public static string FormatDuration(TimeSpan duration)
+    {
+        if (duration < TimeSpan.Zero) duration = TimeSpan.Zero;
+        return duration.TotalHours >= 1
+            ? ((int)duration.TotalHours).ToString(CultureInfo.InvariantCulture) + duration.ToString(@"\:mm\:ss", CultureInfo.InvariantCulture)
             : duration.ToString(@"m\:ss", CultureInfo.InvariantCulture);
+    }
 
     private static string Number(int? value) => value?.ToString(CultureInfo.InvariantCulture) ?? "";
 
-    private static string Escape(string value) =>
+    private static string Quote(string value) =>
         value.AsSpan().IndexOfAny(",\"\r\n") >= 0 ? $"\"{value.Replace("\"", "\"\"")}\"" : value;
+
+    /// <summary>
+    /// Tag text comes from downloaded files, and a spreadsheet runs a cell starting with =, +, -, @ (or a tab or
+    /// carriage return before one) as a formula. A leading apostrophe makes it plain text.
+    /// </summary>
+    private static string Defuse(string value) =>
+        value.Length > 0 && "=+-@\t\r".Contains(value[0]) ? "'" + value : value;
+
+    private static string Cell(string value) => Quote(Defuse(value));
 }

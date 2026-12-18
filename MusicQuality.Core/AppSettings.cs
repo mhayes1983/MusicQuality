@@ -47,7 +47,7 @@ public sealed class SettingsStore(string path)
         try
         {
             return File.Exists(path)
-                ? JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(path), Json) ?? new()
+                ? Repair(JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(path), Json))
                 : new();
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or NotSupportedException)
@@ -55,6 +55,16 @@ public sealed class SettingsStore(string path)
             return new();
         }
     }
+
+    /// <summary>JSON can set any reference property to null whatever its declared type; put the defaults back.</summary>
+    private static AppSettings Repair(AppSettings? loaded) => loaded is null
+        ? new()
+        : loaded with
+        {
+            ScanFolder = loaded.ScanFolder ?? "",
+            OutputFolder = loaded.OutputFolder ?? "",
+            Output = loaded.Output ?? new(),
+        };
 
     public void Save(AppSettings settings)
     {

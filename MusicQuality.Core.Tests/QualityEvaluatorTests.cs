@@ -67,4 +67,13 @@ public class QualityEvaluatorTests
         Assert.Equal(["Unreadable: Corrupt header"], QualityEvaluator.Evaluate(info, new() { IncludeUnreadable = true }));
         Assert.Empty(QualityEvaluator.Evaluate(info, new() { MinBitrateKbps = 256 }));
     }
+
+    [Fact]
+    public void DamagedFilesAreListedOnlyWhenAskedAndStillChecked()
+    {
+        var info = TestSupport.Lossy(128) with { Damage = "MPEG frame sync lost" };
+        Assert.Equal(["Possibly damaged: MPEG frame sync lost", "128 kbps < 256 kbps"],
+            QualityEvaluator.Evaluate(info, new() { IncludeUnreadable = true, MinBitrateKbps = 256 }));
+        Assert.Equal(["128 kbps < 256 kbps"], QualityEvaluator.Evaluate(info, new() { MinBitrateKbps = 256 }));
+    }
 }
