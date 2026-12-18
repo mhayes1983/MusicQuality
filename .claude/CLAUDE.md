@@ -8,10 +8,10 @@ A Windows desktop app that scans a music folder and lists the files below chosen
   - `TagLibAudioProbe` reads each file with TagLib# through a read-only stream and returns `AudioInfo`; a bad file comes back with `Error` set, never an exception.
   - `AudioFormats` decides which files are audio and whether each is lossless. The extension gives the default and the codec overrides it: `.m4a` is AAC or ALAC, `.wma` can be WMA Lossless, and a `.wav` is lossy unless it holds PCM (or a format TagLib doesn't name). DSD reports no bit depth, since it's always 1-bit.
   - `QualityEvaluator` turns `AudioInfo` and `QualityCriteria` into the reasons a file falls short.
-  - `LibraryScanner` lists the folder, then probes in parallel (4 at a time by default) and reports `ScanProgress`.
+  - `LibraryScanner` lists the folder, then probes in parallel (4 at a time by default) and reports `ScanProgress`. It walks folders itself rather than using .NET's recursion, which follows junctions blindly: a linked folder is followed only if its real target hasn't been listed yet, so a link loop can't list files over and over.
   - `CsvReportWriter`, `M3uWriter` and `ReportExporter` write the outputs; `AppSettings` and `SettingsStore` keep the window's choices.
-- `MusicQuality.Core.Tests`: xUnit tests. They never use real music: audio is generated (`TestSupport.WriteWav`) or faked through `IAudioProbe`.
-- `MusicQuality.Desktop`: WPF (.NET 11, Fluent theme following the system) with CommunityToolkit.Mvvm. `MainViewModel` holds the state and calls Core; the window's code-behind only shows folder pickers.
+- `MusicQuality.Core.Tests`: xUnit tests. They never use real music: audio is generated (`TestSupport.WriteWav`, `WriteMp3InWav`, `WriteDsf`) or faked through `IAudioProbe`. The junction-loop test makes real junctions with `mklink /J`, which needs no admin rights.
+- `MusicQuality.Desktop`: WPF (.NET 11, Fluent theme following the system) with CommunityToolkit.Mvvm. `MainViewModel` holds the state and calls Core; the window's code-behind only shows folder pickers and, when closed mid-scan, stays open until `MainViewModel.StopScanAsync` has written the partial list.
 - `Directory.Build.props`: the version and shared build settings for every project. Warnings are errors.
 
 ## Commands
@@ -44,5 +44,5 @@ If the build reports locked files, MusicQuality is still running; that isn't a c
 - **What each check covers:** bitrate and "lossy at any bitrate" apply only to lossy files, bit depth only to lossless (lossy files have none), sample rate to every file. VBR files are judged by the average bitrate TagLib reports.
 - **Outputs never overwrite each other.** Files are named `MusicQuality-yyyyMMdd-HHmmss.csv` / `.m3u8`, with `-2`, `-3`… when the name is taken, and the writers open with `FileMode.CreateNew`. A scan that flags nothing writes no files, and the status says so. A cancelled scan still writes what it found, and the status says it's partial; closing the window mid-scan waits for that write before closing.
 - **CSV columns keep a fixed order** (Artist, Song, Album, Full Path, the audio details, Reasons), whichever are chosen. The file is UTF-8 with a BOM so Excel reads accented names; M3U is `.m3u8` without one. Untagged files show "Unknown Artist" and the file name as the song. A value starting with `=`, `+`, `-`, `@`, tab or CR gets a leading `'` so spreadsheets don't run tags as formulas. Unreadable files are left out of M3U.
-- **Saved settings must keep loading.** A missing or damaged `settings.json` gives the defaults. Renaming a property in `AppSettings` or `OutputOptions` drops that saved choice, so treat it as breaking.
+- **Saved settings must keep loading.** A missing or damaged `settings.json` gives the defaults, and `SettingsStore.Load` puts defaults back for any property the JSON sets to null. Renaming a property in `AppSettings` or `OutputOptions` drops that saved choice, so treat it as breaking.
 - **Fake-lossless detection is out of scope for now.** Spotting FLAC transcoded from MP3 needs spectral analysis; don't bolt it onto the probe.
