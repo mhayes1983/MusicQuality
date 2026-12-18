@@ -134,6 +134,33 @@ public class LibraryScannerTests
     }
 
     [Fact]
+    public async Task FolderThatCantBeOpenedIsSkippedAndNamed()
+    {
+        using var folder = new TempFolder();
+        folder.File(@"A\low.mp3");
+        folder.File(@"Z\high.mp3");
+        // A trailing dot is listed but can't be opened by its normal path, like a NAS folder with a name Windows can't use.
+        var unopenable = @"\\?\" + Path.Combine(folder.Path, "Bad.");
+        Directory.CreateDirectory(unopenable);
+        File.WriteAllText(Path.Combine(unopenable, "low.mp3"), "");
+        try
+        {
+            var probe = new FakeProbe(ByName);
+
+            var summary = await new LibraryScanner(probe).ScanAsync(folder.Path, new() { MinBitrateKbps = 256 });
+
+            Assert.Equal(2, summary.Scanned);
+            Assert.Single(summary.Flagged);
+            var skipped = Assert.Single(summary.SkippedFolders);
+            Assert.Equal(Path.Combine(folder.Path, "Bad."), skipped);
+        }
+        finally
+        {
+            Directory.Delete(unopenable, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task MissingFolderThrows() =>
         await Assert.ThrowsAsync<DirectoryNotFoundException>(() =>
             new LibraryScanner(new FakeProbe(ByName)).ScanAsync(@"Z:\does\not\exist", new()));

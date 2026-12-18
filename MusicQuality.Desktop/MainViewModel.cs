@@ -237,7 +237,7 @@ public sealed partial class MainViewModel : ObservableObject
                 ? "Nothing flagged, so no files were saved."
                 : $"Saved {string.Join(" and ", lastOutputs.Select(Path.GetFileName))}" + (summary.Cancelled ? " (partial list)." : ".");
             Status = $"{what} {summary.Scanned:N0} files scanned in {CsvReportWriter.FormatDuration(summary.Elapsed)} · {summary.Flagged.Count:N0} flagged · " +
-                     $"{summary.Unreadable:N0} unreadable. {saved}";
+                     $"{summary.Unreadable:N0} unreadable. {saved}" + SkippedText(summary.SkippedFolders);
         }
         catch (Exception ex)
         {
@@ -249,6 +249,14 @@ public sealed partial class MainViewModel : ObservableObject
             IsScanning = false;
         }
     }
+
+    /// <summary>Names the folders the scan couldn't open, so their files aren't silently missing.</summary>
+    private static string SkippedText(IReadOnlyList<string> skipped) => skipped.Count switch
+    {
+        0 => "",
+        1 => $" Couldn't open 1 folder, so it was skipped: {skipped[0]}",
+        _ => $" Couldn't open {skipped.Count:N0} folders, so they were skipped, including {skipped[0]}",
+    };
 
     /// <summary>
     /// Cancels a running scan and completes once it has finished, including writing what it found.
