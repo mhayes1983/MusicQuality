@@ -24,9 +24,22 @@ public partial class MainWindow : Window
         return dialog.ShowDialog(this) == true ? dialog.FolderName : null;
     }
 
-    protected override void OnClosing(CancelEventArgs e)
+    private bool closingAfterScan;
+
+    protected override async void OnClosing(CancelEventArgs e)
     {
-        viewModel.ScanCancelCommand.Execute(null);
+        if (viewModel.IsScanning)
+        {
+            // Keep the window open until the cancelled scan has written its partial list, then close for real.
+            e.Cancel = true;
+            if (closingAfterScan) return;
+            closingAfterScan = true;
+            try { await viewModel.StopScanAsync(); }
+            catch (Exception) { /* The scan shows its own errors; closing must still happen. */ }
+            Close();
+            return;
+        }
+
         viewModel.SaveSettings();
         base.OnClosing(e);
     }

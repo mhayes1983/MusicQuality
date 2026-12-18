@@ -31,6 +31,26 @@ public class SettingsStoreTests
         Assert.Equal(new AppSettings(), new SettingsStore(folder.File("bad.json", "{ not json")).Load());
     }
 
+    [Theory]
+    [InlineData("null")]
+    [InlineData("{\"Output\": null}")]
+    [InlineData("{\"ScanFolder\": null, \"OutputFolder\": null, \"Output\": null}")]
+    public void NullValuesGiveDefaults(string json)
+    {
+        using var folder = new TempFolder();
+        var settings = new SettingsStore(folder.File("settings.json", json)).Load();
+        Assert.Equal(new AppSettings(), settings);
+    }
+
+    [Fact]
+    public void NullOutputKeepsTheOtherChoices()
+    {
+        using var folder = new TempFolder();
+        var settings = new SettingsStore(folder.File("settings.json", "{\"BitrateKbps\": 192, \"Output\": null}")).Load();
+        Assert.Equal(192, settings.BitrateKbps);
+        Assert.Equal(new OutputOptions(), settings.Output);
+    }
+
     [Fact]
     public void UncheckedThresholdsAreKeptButNotApplied()
     {

@@ -35,7 +35,7 @@ public static class AudioFormats
     /// <summary>
     /// Names the format and says whether it's lossless. The extension gives the default, and the codec
     /// description overrides it where one container holds both kinds: an .m4a can be AAC or ALAC, and a
-    /// .wma can be WMA Lossless.
+    /// .wma can be WMA Lossless, and a .wav can hold MP3, ADPCM or another lossy codec instead of PCM.
     /// </summary>
     public static (string Format, bool IsLossless) Classify(string extension, string? codecDescription)
     {
@@ -47,6 +47,17 @@ public static class AudioFormats
             return ("ALAC", true);
         if (known.Format == "WMA" && codec.Contains("lossless", StringComparison.OrdinalIgnoreCase))
             return ("WMA Lossless", true);
+        if (known.Format == "WAV" && IsLossyWaveCodec(codec))
+            return ("WAV", false);
         return (known.Format, known.Lossless);
     }
+
+    /// <summary>
+    /// A WAV is lossless when it holds PCM, integer or float. TagLib calls a format tag it doesn't know "Unknown Audio";
+    /// that includes WAVE_FORMAT_EXTENSIBLE, which is almost always PCM, so an unknown codec keeps the lossless default.
+    /// </summary>
+    private static bool IsLossyWaveCodec(string codec) =>
+        codec.Length > 0
+        && !codec.StartsWith("PCM Audio", StringComparison.OrdinalIgnoreCase)
+        && !codec.StartsWith("Unknown Audio", StringComparison.OrdinalIgnoreCase);
 }

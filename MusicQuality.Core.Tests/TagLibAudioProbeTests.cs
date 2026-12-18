@@ -39,6 +39,39 @@ public class TagLibAudioProbeTests
     }
 
     [Fact]
+    public void Mp3InsideWavIsLossy()
+    {
+        using var folder = new TempFolder();
+        var path = Path.Combine(folder.Path, "disguised.wav");
+        TestSupport.WriteMp3InWav(path);
+
+        var info = new TagLibAudioProbe().Probe(path);
+
+        Assert.True(info.IsReadable, info.Error);
+        Assert.False(info.IsLossless);
+        Assert.Null(info.BitDepth);
+        Assert.Equal(["Lossy (WAV)", "128 kbps < 256 kbps"],
+            QualityEvaluator.Evaluate(info, new() { FlagAllLossy = true, MinBitrateKbps = 256 }));
+    }
+
+    [Fact]
+    public void DsdIsNotFlaggedForItsOneBitDepth()
+    {
+        using var folder = new TempFolder();
+        var path = Path.Combine(folder.Path, "sacd.dsf");
+        TestSupport.WriteDsf(path);
+
+        var info = new TagLibAudioProbe().Probe(path);
+
+        Assert.True(info.IsReadable, info.Error);
+        Assert.Equal("DSD", info.Format);
+        Assert.True(info.IsLossless);
+        Assert.Equal(2_822_400, info.SampleRateHz);
+        Assert.Null(info.BitDepth);
+        Assert.Empty(QualityEvaluator.Evaluate(info, new() { MinBitDepth = 24, MinSampleRateHz = 44100 }));
+    }
+
+    [Fact]
     public void GarbageFileIsUnreadableNotAnException()
     {
         using var folder = new TempFolder();

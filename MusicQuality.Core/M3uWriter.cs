@@ -27,7 +27,8 @@ public static class M3uWriter
 
     public static void WriteFile(string path, IEnumerable<ScanResult> results, M3uEntryStyle style)
     {
-        using var writer = new StreamWriter(path, false, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
+        using var writer = new StreamWriter(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
         Write(writer, results, style);
     }
 

@@ -40,6 +40,53 @@ internal static class TestSupport
         writer.Write(dataBytes);
         writer.Write(new byte[dataBytes]);
     }
+
+    /// <summary>Writes a WAV whose format tag says it holds MP3 (0x55), with a silent payload: a lossy file in a lossless container.</summary>
+    public static void WriteMp3InWav(string path)
+    {
+        const int dataBytes = 16000; // one second at 128 kbps
+        using var writer = new BinaryWriter(File.Create(path), Encoding.ASCII);
+        writer.Write("RIFF"u8);
+        writer.Write(36 + dataBytes);
+        writer.Write("WAVE"u8);
+        writer.Write("fmt "u8);
+        writer.Write(16);
+        writer.Write((short)0x55);
+        writer.Write((short)2);
+        writer.Write(44100);
+        writer.Write(dataBytes);
+        writer.Write((short)1);
+        writer.Write((short)0);
+        writer.Write("data"u8);
+        writer.Write(dataBytes);
+        writer.Write(new byte[dataBytes]);
+    }
+
+    /// <summary>Writes a short silent stereo DSD64 file (.dsf): 1-bit samples at 2.8224 MHz.</summary>
+    public static void WriteDsf(string path)
+    {
+        const int blockSize = 4096;
+        var data = new byte[blockSize * 2];
+        using var writer = new BinaryWriter(File.Create(path), Encoding.ASCII);
+        writer.Write("DSD "u8);
+        writer.Write(28L);
+        writer.Write(28L + 52 + 12 + data.Length);
+        writer.Write(0L);
+        writer.Write("fmt "u8);
+        writer.Write(52L);
+        writer.Write(1);          // format version
+        writer.Write(0);          // DSD raw
+        writer.Write(2);          // channel type: stereo
+        writer.Write(2);          // channels
+        writer.Write(2_822_400);  // sample rate
+        writer.Write(1);          // bits per sample
+        writer.Write((long)blockSize * 8);
+        writer.Write(blockSize);
+        writer.Write(0);
+        writer.Write("data"u8);
+        writer.Write(12L + data.Length);
+        writer.Write(data);
+    }
 }
 
 /// <summary>A temporary folder deleted after the test.</summary>

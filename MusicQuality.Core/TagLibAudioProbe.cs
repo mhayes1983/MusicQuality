@@ -25,13 +25,15 @@ public sealed class TagLibAudioProbe : IAudioProbe
                 IsLossless = lossless,
                 BitrateKbps = Positive(properties?.AudioBitrate),
                 SampleRateHz = Positive(properties?.AudioSampleRate),
-                BitDepth = lossless ? Positive(properties?.BitsPerSample) : null,
+                // DSD is always 1-bit at a very high sample rate, so its bit depth says nothing about quality.
+                BitDepth = lossless && format != "DSD" ? Positive(properties?.BitsPerSample) : null,
                 Channels = Positive(properties?.AudioChannels),
                 Duration = properties?.Duration ?? TimeSpan.Zero,
                 SizeBytes = size,
                 Artist = FirstNonBlank(tag.JoinedPerformers, tag.JoinedAlbumArtists),
                 Album = FirstNonBlank(tag.Album),
                 Title = FirstNonBlank(tag.Title),
+                Damage = file.PossiblyCorrupt ? DamageText(file.CorruptionReasons) : null,
             };
         }
         catch (Exception ex)
@@ -41,6 +43,12 @@ public sealed class TagLibAudioProbe : IAudioProbe
     }
 
     private static int? Positive(int? value) => value is > 0 ? value : null;
+
+    private static string DamageText(IEnumerable<string>? reasons)
+    {
+        var text = string.Join("; ", (reasons ?? []).Where(r => !string.IsNullOrWhiteSpace(r)).Select(r => r.Trim()).Distinct());
+        return text.Length > 0 ? text : "possibly corrupt";
+    }
 
     private static string? FirstNonBlank(params string?[] values) =>
         values.FirstOrDefault(v => !string.IsNullOrWhiteSpace(v))?.Trim();

@@ -11,6 +11,8 @@ public static class QualityEvaluator
             return criteria.IncludeUnreadable ? [$"Unreadable: {info.Error}"] : [];
 
         var reasons = new List<string>();
+        if (criteria.IncludeUnreadable && info.Damage is { } damage)
+            reasons.Add($"Possibly damaged: {damage}");
         if (!info.IsLossless)
         {
             if (criteria.FlagAllLossy)
