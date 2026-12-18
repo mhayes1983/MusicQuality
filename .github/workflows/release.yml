@@ -1,0 +1,68 @@
+name: Release
+
+on:
+  push:
+    # A merge that changes the version releases it. Path filters don't apply
+    # to tag pushes, so a pushed v* tag still releases.
+    branches: [master]
+    paths: ['Directory.Build.props']
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      release: ${{ steps.version.outputs.release }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: version
+        name: Find the version to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ github.ref_type }}" = tag ]; then
+            tag="${{ github.ref_name }}"
+          else
+            version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props)
+            if [ -z "$version" ]; then
+              echo "::error::No Version in Directory.Build.props."
+              exit 1
+            fi
+            tag="v$version"
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          # Other changes to the props file, or a rerun, mustn't release a version twice.
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "$tag is already released."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  release:
+    needs: version
+    if: needs.version.outputs.release == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 11.0.x
+      - run: dotnet test MusicQuality.Core.Tests/MusicQuality.Core.Tests.csproj
+      - name: Publish single-file exe
+        run: >
+          dotnet publish MusicQuality.Desktop/MusicQuality.Desktop.csproj -c Release -r win-x64
+          --self-contained -p:PublishSingleFile=true -p:IncludeAllContentForSelfExtract=true -o publish
+      - name: Attach to a GitHub release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $zip = "MusicQuality-${{ needs.version.outputs.tag }}-win-x64.zip"
+          Compress-Archive -Path publish/MusicQuality.Desktop.exe -DestinationPath $zip
+          # --target creates the tag at this commit when the release comes from a merge.
+          gh release create "${{ needs.version.outputs.tag }}" $zip --target "${{ github.sha }}" --title "${{ needs.version.outputs.tag }}" --generate-notes

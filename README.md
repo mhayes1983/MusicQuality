@@ -1,0 +1,45 @@
+# MusicQuality
+
+A Windows desktop app that scans a music collection and lists the files below the quality you want, as a CSV or an M3U playlist, so you can find better copies later. It only reads your files: nothing is changed, moved or re-tagged.
+
+## Features
+
+- Scans a folder and every folder inside it: MP3, AAC/M4A, ALAC, Ogg Vorbis, Opus, WMA (and WMA Lossless), Musepack, FLAC, WAV, AIFF, APE, WavPack and DSD (DSF)
+- Quality checks you can combine:
+  - **Lossy, below a bitrate** (96 to 320 kbps); VBR files use their average bitrate
+  - **Lossy at any bitrate**, for an all-lossless collection
+  - **Sample rate below** 22.05, 32, 44.1, 48 or 96 kHz, for any format
+  - **Lossless, bit depth below** 16 or 24 bits
+  - **Unreadable or damaged files**
+- Each flagged file lists every reason it fell short
+- **CSV** output with the columns you choose: Artist, Song name, Album, Full path, Audio details (format, codec, lossless, bitrate, sample rate, bit depth, channels, duration, size) and Reasons. It opens in Excel with accented names intact.
+- **M3U** output (`.m3u8`) as either a playlist of full paths that players can open, or a plain "Artist - Song name" list to work from
+- Progress while it scans, Cancel at any time (what was found so far is still saved), and a preview of the flagged files
+- Output files are named by date and time, so runs never overwrite each other
+- Remembers your last folder, checks and output choices
+- Follows Windows light and dark mode
+
+## Requirements
+
+Windows 10 or 11. The release is a single self-contained `.exe`, so .NET doesn't need to be installed. Building from source needs the .NET 11 SDK.
+
+## Build and run
+
+```bash
+dotnet build MusicQuality.slnx
+dotnet test MusicQuality.Core.Tests/MusicQuality.Core.Tests.csproj
+dotnet run --project MusicQuality.Desktop
+```
+
+## Releases
+
+Raise `<Version>` in `Directory.Build.props` and merge to `master`. The release workflow tests, builds the single-file exe and publishes it as a GitHub release tagged `v{version}`.
+
+## Not included
+
+- Upgrading or replacing files
+- Detecting "fake" lossless files (FLAC or WAV made from an MP3), which needs spectral analysis
+
+## Licence
+
+MIT. See [LICENSE](LICENSE). Audio is read with [TagLib#](https://github.com/mono/taglib-sharp) (LGPL 2.1).
