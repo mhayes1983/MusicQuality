@@ -7,12 +7,14 @@ public static class ReportExporter
     /// <summary>
     /// Writes the chosen outputs to the folder, named by the time so runs never overwrite each other. When a name is
     /// already taken (two runs in the same second), a "-2", "-3"… suffix is added; an existing file is never replaced.
-    /// Returns the paths written.
+    /// Returns the paths written: none when there are no results, since an empty report holds nothing to act on.
     /// </summary>
     public static IReadOnlyList<string> Export(IReadOnlyList<ScanResult> results, OutputOptions options, string folder, DateTime now)
     {
         if (!options.WriteCsv && !options.WriteM3u)
             throw new ArgumentException("Choose at least one output format.", nameof(options));
+        if (results.Count == 0)
+            return [];
 
         Directory.CreateDirectory(folder);
         var baseStem = Path.Combine(folder, "MusicQuality-" + now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture));

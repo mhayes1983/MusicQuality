@@ -30,7 +30,7 @@ public class ReportExporterTests
 
         var first = ReportExporter.Export([new ScanResult(TestSupport.Lossy(128) with { Title = "First" }, ["x"])], options, folder.Path, now);
         var second = ReportExporter.Export([new ScanResult(TestSupport.Lossy(128) with { Title = "Second" }, ["x"])], options, folder.Path, now);
-        var third = ReportExporter.Export([], options, folder.Path, now);
+        var third = ReportExporter.Export([new ScanResult(TestSupport.Lossy(128), ["x"])], options, folder.Path, now);
 
         Assert.Equal(
             [Path.Combine(folder.Path, "MusicQuality-20261218-090507-2.csv"), Path.Combine(folder.Path, "MusicQuality-20261218-090507-2.m3u8")],
@@ -46,11 +46,25 @@ public class ReportExporterTests
         using var folder = new TempFolder();
         var taken = folder.File("MusicQuality-20261218-090507.m3u8", "keep me");
 
-        var paths = ReportExporter.Export([], new OutputOptions { WriteCsv = true, WriteM3u = true }, folder.Path, new DateTime(2026, 12, 18, 9, 5, 7));
+        var paths = ReportExporter.Export(
+            [new ScanResult(TestSupport.Lossy(128), ["x"])],
+            new OutputOptions { WriteCsv = true, WriteM3u = true }, folder.Path, new DateTime(2026, 12, 18, 9, 5, 7));
 
         Assert.Equal("keep me", File.ReadAllText(taken));
         Assert.Equal(Path.Combine(folder.Path, "MusicQuality-20261218-090507-2.csv"), paths[0]);
         Assert.False(File.Exists(Path.Combine(folder.Path, "MusicQuality-20261218-090507.csv")));
+    }
+
+    [Fact]
+    public void NothingFlaggedWritesNoFiles()
+    {
+        using var folder = new TempFolder();
+        var outFolder = Path.Combine(folder.Path, "out");
+
+        var paths = ReportExporter.Export([], new OutputOptions { WriteCsv = true, WriteM3u = true }, outFolder, new DateTime(2026, 12, 18, 9, 5, 7));
+
+        Assert.Empty(paths);
+        Assert.False(Directory.Exists(outFolder));
     }
 
     [Fact]

@@ -17,7 +17,7 @@ A Windows desktop app that scans a music collection and lists the files below th
 - **CSV** output with the columns you choose: Artist, Song name, Album, Full path, Audio details (format, codec, lossless, bitrate, sample rate, bit depth, channels, duration, size) and Reasons. It opens in Excel with accented names intact. A tag starting with `=`, `+`, `-` or `@` gets a leading `'`, so a spreadsheet shows it as text instead of running it as a formula.
 - **M3U** output (`.m3u8`) as either a playlist of full paths that players can open, or a plain "Artist - Song name" list to work from
 - Progress while it scans, Cancel at any time, or close the window (what was found so far is still saved), and a preview of the flagged files
-- Output files are named by date and time, so runs never overwrite each other (two in the same second get a `-2` suffix)
+- Output files are named by date and time, so runs never overwrite each other (two in the same second get a `-2` suffix). When nothing is flagged, no files are written.
 - Remembers your last folder, checks and output choices
 - Follows Windows light and dark mode
 

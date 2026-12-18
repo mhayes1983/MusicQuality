@@ -233,9 +233,11 @@ public sealed partial class MainViewModel : ObservableObject
             HasOutput = lastOutputs.Count > 0;
 
             var what = summary.Cancelled ? "Cancelled after" : "Done:";
-            Status = $"{what} {summary.Scanned:N0} files scanned in {CsvReportWriter.FormatDuration(summary.Elapsed)} ·{summary.Flagged.Count:N0} flagged · " +
-                     $"{summary.Unreadable:N0} unreadable. Saved {string.Join(" and ", lastOutputs.Select(Path.GetFileName))}" +
-                     (summary.Cancelled ? " (partial list)." : ".");
+            var saved = lastOutputs.Count == 0
+                ? "Nothing flagged, so no files were saved."
+                : $"Saved {string.Join(" and ", lastOutputs.Select(Path.GetFileName))}" + (summary.Cancelled ? " (partial list)." : ".");
+            Status = $"{what} {summary.Scanned:N0} files scanned in {CsvReportWriter.FormatDuration(summary.Elapsed)} · {summary.Flagged.Count:N0} flagged · " +
+                     $"{summary.Unreadable:N0} unreadable. {saved}";
         }
         catch (Exception ex)
         {
