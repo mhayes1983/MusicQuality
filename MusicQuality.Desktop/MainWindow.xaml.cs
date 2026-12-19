@@ -15,6 +15,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         viewModel.PickFolder = PickFolder;
         viewModel.PickPlaylists = PickPlaylists;
+        viewModel.ShowUpdatePlaylists = state => new UpdatePlaylistsWindow(state) { Owner = this }.ShowDialog();
         DataContext = viewModel;
         // A PasswordBox can't be bound, so the remembered password is put in by hand and changes are copied back.
         NavidromePasswordBox.Password = viewModel.NavidromePassword;

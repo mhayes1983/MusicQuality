@@ -39,7 +39,7 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ScanFolderMode), nameof(ScanPlaylists), nameof(ScanNavidrome), nameof(UnreadableApplies), nameof(NamesPlaylists), nameof(Problem))]
     [NotifyPropertyChangedFor(nameof(IncludeUnreadableShown), nameof(IncludeMissingShown), nameof(CsvPlaylistsShown), nameof(CsvBetterCopyShown), nameof(BetterCopiesApply))]
-    [NotifyCanExecuteChangedFor(nameof(ScanCommand))]
+    [NotifyCanExecuteChangedFor(nameof(ScanCommand), nameof(UpdatePlaylistsCommand))]
     private ScanMode scanMode;
 
     // One bool per radio button. Only a tick changes the mode: WPF unticks the old button too, in either order.
@@ -187,7 +187,7 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsIdle)), NotifyCanExecuteChangedFor(nameof(ScanCommand), nameof(OpenOutputFolderCommand))]
-    [NotifyCanExecuteChangedFor(nameof(TestConnectionCommand), nameof(LoadNavidromePlaylistsCommand))]
+    [NotifyCanExecuteChangedFor(nameof(TestConnectionCommand), nameof(LoadNavidromePlaylistsCommand), nameof(UpdatePlaylistsCommand))]
     private bool isScanning;
 
     public bool IsIdle => !IsScanning;
@@ -359,22 +359,22 @@ public sealed partial class MainViewModel : ObservableObject
     private IReadOnlyList<string> savedPlaylistIds = [];
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(Problem), nameof(NavidromeWarning), nameof(HasNavidromeWarning))]
-    [NotifyCanExecuteChangedFor(nameof(ScanCommand), nameof(TestConnectionCommand), nameof(LoadNavidromePlaylistsCommand))]
+    [NotifyCanExecuteChangedFor(nameof(ScanCommand), nameof(TestConnectionCommand), nameof(LoadNavidromePlaylistsCommand), nameof(UpdatePlaylistsCommand))]
     private string navidromeUrl = "";
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(Problem))]
-    [NotifyCanExecuteChangedFor(nameof(ScanCommand), nameof(TestConnectionCommand), nameof(LoadNavidromePlaylistsCommand))]
+    [NotifyCanExecuteChangedFor(nameof(ScanCommand), nameof(TestConnectionCommand), nameof(LoadNavidromePlaylistsCommand), nameof(UpdatePlaylistsCommand))]
     private string navidromeUsername = "";
 
     /// <summary>Set by the window's password box, which can't be bound.</summary>
     [ObservableProperty, NotifyPropertyChangedFor(nameof(Problem))]
-    [NotifyCanExecuteChangedFor(nameof(ScanCommand), nameof(TestConnectionCommand), nameof(LoadNavidromePlaylistsCommand))]
+    [NotifyCanExecuteChangedFor(nameof(ScanCommand), nameof(TestConnectionCommand), nameof(LoadNavidromePlaylistsCommand), nameof(UpdatePlaylistsCommand))]
     private string navidromePassword = "";
 
     [ObservableProperty]
     private bool rememberPassword = true;
 
-    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(TestConnectionCommand), nameof(LoadNavidromePlaylistsCommand))]
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(TestConnectionCommand), nameof(LoadNavidromePlaylistsCommand), nameof(UpdatePlaylistsCommand))]
     private bool isConnecting;
 
     /// <summary>The server's playlists, once loaded, with a tick for each one to scan.</summary>
@@ -512,6 +512,27 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     private static string Plural(int count, string noun) => $"{count:N0} {noun}{(count == 1 ? "" : "s")}";
+
+    /// <summary>Where playlist backups go; tests point it at a temp folder.</summary>
+    public string BackupFolder { get; set; } = PlaylistUpdater.DefaultBackupFolder;
+
+    /// <summary>Shows the Update playlists window for the given state; set by the window.</summary>
+    public Action<UpdatePlaylistsViewModel> ShowUpdatePlaylists { get; set; } = _ => { };
+
+    /// <summary>The swaps the last scan's better copies make possible.</summary>
+    public IReadOnlyList<PlaylistSwap> Swaps => PlaylistUpdater.PlanSwaps(Results);
+
+    private bool CanUpdatePlaylists() => ScanNavidrome && CanConnect();
+
+    /// <summary>Opens the Update playlists window with the last scan's swaps, and Restore from backup.</summary>
+    [RelayCommand(CanExecute = nameof(CanUpdatePlaylists))]
+    private void UpdatePlaylists()
+    {
+        var connection = Connection();
+        var server = connection.ServerUrl.ToString();
+        var updater = new PlaylistUpdater(CreateNavidromeClient(connection), connection.Username, server);
+        ShowUpdatePlaylists(new UpdatePlaylistsViewModel(updater, Swaps, BackupFolder, server));
+    }
 
     [RelayCommand]
     private void BrowseScanFolder()

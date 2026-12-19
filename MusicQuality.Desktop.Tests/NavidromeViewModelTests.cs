@@ -38,6 +38,19 @@ public sealed class NavidromeViewModelTests : IDisposable
             return Task.FromResult(new NavidromePlaylistDetail(playlist, songs));
         }
 
+        public List<(string PlaylistId, IReadOnlyList<string> SongIds)> Updates { get; } = [];
+        private readonly Dictionary<string, NavidromeSong> known = [];
+
+        public Task UpdatePlaylistAsync(string playlistId, IReadOnlyList<string> songIds, CancellationToken cancellationToken = default)
+        {
+            Updates.Add((playlistId, songIds));
+            foreach (var song in Playlists.SelectMany(p => p.Songs).Concat(Library)) known.TryAdd(song.Id, song);
+            var index = Playlists.FindIndex(p => p.Playlist.Id == playlistId);
+            var songs = songIds.Select(id => known[id]).ToArray();
+            Playlists[index] = (Playlists[index].Playlist with { SongCount = songs.Length }, songs);
+            return Task.CompletedTask;
+        }
+
         public List<NavidromeSong> Library { get; } = [];
         public int Searches;
 
@@ -325,5 +338,134 @@ public sealed class NavidromeViewModelTests : IDisposable
         var vm = Model();
         vm.NavidromeUrl = url;
         Assert.Equal(warned, vm.HasNavidromeWarning);
+    }
+
+    /// <summary>
+    /// Scans with a third playlist, Car, that's mine and complete, and opens Update playlists. Rock has songs the
+    /// server can't find and Mix is Bob's, so only Car can change.
+    /// </summary>
+    private async Task<(MainViewModel Vm, UpdatePlaylistsViewModel Window)> ScanAndOpenUpdate()
+    {
+        var vm = Model();
+        vm.BackupFolder = Path.Combine(root, "backups");
+        server.Playlists.Add((new("p3", "Car", 2, Owner: "me"), [Mp3("low", 128), Mp3("high", 320)]));
+        server.Library.Add(new("low-flac", Title: "low", Artist: "Artist", Path: "/music/low.flac", Suffix: "flac", BitRate: 900));
+        SignIn(vm);
+        await vm.LoadNavidromePlaylistsCommand.ExecuteAsync(null);
+        vm.AllNavidromePlaylistsSelected = true;
+        await vm.ScanCommand.ExecuteAsync(null);
+
+        UpdatePlaylistsViewModel? window = null;
+        vm.ShowUpdatePlaylists = w => window = w;
+        Assert.True(vm.UpdatePlaylistsCommand.CanExecute(null));
+        vm.UpdatePlaylistsCommand.Execute(null);
+        return (vm, window!);
+    }
+
+    [Fact]
+    public async Task UpdatePlaylistsSwapsOnlyWhereItCanAfterAsking()
+    {
+        var (_, window) = await ScanAndOpenUpdate();
+        Assert.Equal(["Car", "Mix", "Rock"], window.Rows.Select(r => r.Playlist));
+        Assert.Equal("MP3 128 kbps", window.Rows[0].Now);
+
+        await window.CheckCommand.ExecuteAsync(null);
+
+        Assert.Equal([true, false, false], window.Rows.Select(r => r.IsSelected));
+        Assert.Contains("belongs to bob", window.Rows[1].Note);
+        Assert.Contains("2 songs the server can't find", window.Rows[2].Note);
+        Assert.Equal("1 swap ready in 1 playlist. 2 playlists can't be changed; see the Note column.", window.Status);
+        Assert.Equal("Swap 1 song", window.UpdateText);
+
+        // Saying no changes nothing.
+        string? asked = null;
+        window.Confirm = message => { asked = message; return false; };
+        await window.UpdateCommand.ExecuteAsync(null);
+        Assert.StartsWith("Swap 1 song in 1 playlist on the Navidrome server?", asked);
+        Assert.Empty(server.Updates);
+
+        window.Confirm = _ => true;
+        await window.UpdateCommand.ExecuteAsync(null);
+
+        var update = Assert.Single(server.Updates);
+        Assert.Equal("p3", update.PlaylistId);
+        Assert.Equal(["low-flac", "high"], update.SongIds);
+        Assert.Equal("Swapped", window.Rows[0].Note);
+        Assert.False(window.Rows[0].CanChange);
+        Assert.StartsWith("Swapped 1 song in 1 playlist. Backup: ", window.Status);
+        Assert.Single(Directory.GetFiles(window.BackupFolder, "playlists-*.json"));
+        Assert.False(window.UpdateCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task RestorePutsAPlaylistBackFromItsBackup()
+    {
+        var (_, window) = await ScanAndOpenUpdate();
+        window.Confirm = _ => true;
+        await window.CheckCommand.ExecuteAsync(null);
+        await window.UpdateCommand.ExecuteAsync(null);
+        var backup = Directory.GetFiles(window.BackupFolder).Single();
+
+        string? asked = null;
+        window.PickBackup = start => start == window.BackupFolder ? backup : null;
+        window.Confirm = message => { asked = message; return true; };
+        await window.RestoreCommand.ExecuteAsync(null);
+
+        Assert.StartsWith("Put 1 playlist back as they were on ", asked);
+        Assert.Contains("(Car)", asked);
+        Assert.DoesNotContain("This backup was made on", asked);
+        Assert.Equal(["low", "high"], server.Updates.Last().SongIds);
+        Assert.Equal($"Restored 1 playlist from {Path.GetFileName(backup)}.", window.Status);
+    }
+
+    [Fact]
+    public async Task RestoreRefusesAFileThatIsntABackup()
+    {
+        var (_, window) = await ScanAndOpenUpdate();
+        var junk = Path.Combine(root, "junk.json");
+        File.WriteAllText(junk, "{}");
+        window.PickBackup = _ => junk;
+        window.Confirm = _ => throw new InvalidOperationException("Shouldn't ask");
+
+        await window.RestoreCommand.ExecuteAsync(null);
+
+        Assert.StartsWith("Couldn't read the backup: junk.json isn't a MusicQuality playlist backup", window.Status);
+        Assert.Empty(server.Updates);
+    }
+
+    [Fact]
+    public void UpdatePlaylistsNeedsNavidromeAndASignIn()
+    {
+        var vm = Model();
+        Assert.False(vm.UpdatePlaylistsCommand.CanExecute(null));
+        SignIn(vm);
+        Assert.True(vm.UpdatePlaylistsCommand.CanExecute(null));
+        vm.ScanFolderMode = true;
+        Assert.False(vm.UpdatePlaylistsCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task UpdatePlaylistsWindowLoadsItsLayout()
+    {
+        var (_, state) = await ScanAndOpenUpdate();
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                var window = new UpdatePlaylistsWindow(state);
+                Assert.Same(state, window.DataContext);
+                window.Close();
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+
+        Assert.Null(failure);
     }
 }

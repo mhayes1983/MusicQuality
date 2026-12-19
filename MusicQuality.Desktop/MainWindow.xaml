@@ -223,6 +223,9 @@
             <Button DockPanel.Dock="Left" Content="Cancel" MinWidth="100" Margin="8,0,0,0" Command="{Binding ScanCancelCommand}"
                     Visibility="{Binding IsScanning, Converter={StaticResource Visible}}" />
             <Button DockPanel.Dock="Right" Content="Open output folder" Command="{Binding OpenOutputFolderCommand}" />
+            <Button DockPanel.Dock="Right" Content="Update playlists…" Margin="0,0,8,0" Command="{Binding UpdatePlaylistsCommand}"
+                    Visibility="{Binding ScanNavidrome, Converter={StaticResource Visible}}"
+                    ToolTip="Swap the better copies the last scan found into your Navidrome playlists, or restore playlists from a backup" />
             <TextBlock Margin="12,0" VerticalAlignment="Center" Foreground="OrangeRed" Text="{Binding Problem}" TextWrapping="Wrap" />
         </DockPanel>
 
