@@ -234,7 +234,12 @@
 
         <DataGrid Grid.Row="3" ItemsSource="{Binding Results}" AutoGenerateColumns="False" IsReadOnly="True"
                   HeadersVisibility="Column" EnableRowVirtualization="True" EnableColumnVirtualization="True"
+                  HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
                   AutomationProperties.Name="Flagged files">
+            <!--
+                Every column has a fixed width (drag a header edge to change it), so a narrow window scrolls sideways.
+                A star-sized column would instead squeeze the others until their headers are cut off.
+            -->
             <DataGrid.Columns>
                 <DataGridTextColumn Header="Artist" Binding="{Binding Info.DisplayArtist}" Width="150" />
                 <DataGridTextColumn Header="Song" Binding="{Binding Info.DisplaySong}" Width="180" />
@@ -245,8 +250,8 @@
                 <DataGridTextColumn Header="Bits" Binding="{Binding Info.BitDepth}" Width="70" />
                 <DataGridTextColumn Header="Reasons" Binding="{Binding ReasonText}" Width="200" />
                 <DataGridTextColumn Header="Playlists" Binding="{Binding PlaylistText}" Width="150" />
-                <DataGridTextColumn Header="Better copy" Binding="{Binding BetterCopyText}" Width="200" />
-                <DataGridTextColumn Header="Full path" Binding="{Binding Info.Path}" Width="*" />
+                <DataGridTextColumn Header="Better copy" Binding="{Binding BetterCopyText}" Width="300" />
+                <DataGridTextColumn Header="Full path" Binding="{Binding Info.Path}" Width="600" />
             </DataGrid.Columns>
         </DataGrid>
     </Grid>
