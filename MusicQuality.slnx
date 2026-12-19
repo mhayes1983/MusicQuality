@@ -1,5 +1,6 @@
 <Solution>
   <Project Path="MusicQuality.Core.Tests/MusicQuality.Core.Tests.csproj" />
   <Project Path="MusicQuality.Core/MusicQuality.Core.csproj" />
+  <Project Path="MusicQuality.Desktop.Tests/MusicQuality.Desktop.Tests.csproj" />
   <Project Path="MusicQuality.Desktop/MusicQuality.Desktop.csproj" />
 </Solution>

@@ -60,6 +60,15 @@ public class CsvReportWriterTests
         Assert.Throws<ArgumentException>(() => Write(CsvColumns.None));
 
     [Fact]
+    public void PlaylistsComeLastAndAreDefused()
+    {
+        var result = new ScanResult(TestSupport.Lossy(128), ["x"], ["Rock", "-Mix"]);
+        Assert.Equal("Reasons,Playlists\r\nx,Rock; -Mix\r\n", Write(CsvColumns.Playlists | CsvColumns.Reasons, result));
+        Assert.Equal("Playlists\r\n'-Mix\r\n", Write(CsvColumns.Playlists, result with { Playlists = ["-Mix"] }));
+        Assert.Equal("Playlists\r\n\r\n", Write(CsvColumns.Playlists, new ScanResult(TestSupport.Lossy(128), ["x"])));
+    }
+
+    [Fact]
     public void FileHasByteOrderMark()
     {
         using var folder = new TempFolder();

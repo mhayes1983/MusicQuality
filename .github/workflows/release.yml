@@ -53,6 +53,7 @@ jobs:
         with:
           dotnet-version: 11.0.x
       - run: dotnet test MusicQuality.Core.Tests/MusicQuality.Core.Tests.csproj
+      - run: dotnet test MusicQuality.Desktop.Tests/MusicQuality.Desktop.Tests.csproj
       - name: Publish single-file exe
         run: >
           dotnet publish MusicQuality.Desktop/MusicQuality.Desktop.csproj -c Release -r win-x64

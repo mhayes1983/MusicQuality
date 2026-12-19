@@ -3,10 +3,37 @@ using System.Diagnostics;
 
 namespace MusicQuality.Core;
 
-/// <summary>Finds the audio files under a folder and checks each one. One bad file never stops a scan.</summary>
+/// <summary>Finds the audio files under a folder, or in playlists, and checks each one. One bad file never stops a scan.</summary>
 public sealed class LibraryScanner(IAudioProbe probe, int maxParallelism = 4)
 {
     private static readonly TimeSpan ReportEvery = TimeSpan.FromMilliseconds(100);
+
+    /// <summary>A file to check, the playlists it came from (none for a folder scan), and whether it's on disk.</summary>
+    private sealed record Item(string Path, List<string>? Playlists, bool Exists);
+
+    /// <summary>Counts shared by the listing and checking phases, and the progress reports made from them.</summary>
+    private sealed class Tally(IProgress<ScanProgress>? progress)
+    {
+        private readonly Stopwatch clock = Stopwatch.StartNew();
+        private readonly object reportLock = new();
+        private TimeSpan lastReport;
+        public int Found, Scanned, Flagged, Unreadable, Missing;
+        public bool ListingDone;
+
+        public TimeSpan Elapsed => clock.Elapsed;
+
+        public void Report(bool force)
+        {
+            if (progress is null) return;
+            lock (reportLock)
+            {
+                if (!force && clock.Elapsed - lastReport < ReportEvery) return;
+                lastReport = clock.Elapsed;
+                progress.Report(new(Volatile.Read(ref Found), Volatile.Read(ref Scanned), Volatile.Read(ref Flagged),
+                    Volatile.Read(ref Unreadable), Volatile.Read(ref ListingDone), Volatile.Read(ref Missing)));
+            }
+        }
+    }
 
     public async Task<ScanSummary> ScanAsync(
         string root,
@@ -17,64 +44,164 @@ public sealed class LibraryScanner(IAudioProbe probe, int maxParallelism = 4)
         if (!Directory.Exists(root))
             throw new DirectoryNotFoundException($"Folder not found: {root}");
 
-        var clock = Stopwatch.StartNew();
-        var lastReport = TimeSpan.Zero;
-        var reportLock = new object();
-        int found = 0, scanned = 0, flagged = 0, unreadable = 0;
-        var listingDone = false;
-        var results = new ConcurrentBag<ScanResult>();
         var skippedFolders = new List<string>();
-
-        void Report(bool force)
+        var summary = await RunAsync(tally =>
         {
-            if (progress is null) return;
-            lock (reportLock)
+            var list = new List<Item>();
+            foreach (var file in ListFiles(root, skippedFolders))
             {
-                if (!force && clock.Elapsed - lastReport < ReportEvery) return;
-                lastReport = clock.Elapsed;
-                progress.Report(new(Volatile.Read(ref found), Volatile.Read(ref scanned), Volatile.Read(ref flagged), Volatile.Read(ref unreadable), Volatile.Read(ref listingDone)));
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!AudioFormats.IsAudioFile(file)) continue;
+                list.Add(new(file, null, Exists: true));
+                Interlocked.Increment(ref tally.Found);
+                tally.Report(false);
             }
+            return list;
+        }, criteria, progress, cancellationToken);
+
+        lock (skippedFolders)
+            return summary with { SkippedFolders = [.. skippedFolders] };
+    }
+
+    /// <summary>
+    /// Checks the songs in the given .m3u/.m3u8 playlists. A song in several playlists is checked once and lists them
+    /// all. An entry whose file isn't on disk isn't probed: it's counted as missing, and listed as "Not found" when
+    /// <see cref="QualityCriteria.IncludeMissing"/> is on. A playlist that can't be read is skipped and named.
+    /// </summary>
+    public async Task<ScanSummary> ScanPlaylistsAsync(
+        IReadOnlyList<string> playlists,
+        QualityCriteria criteria,
+        IProgress<ScanProgress>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        var skippedPlaylists = new List<string>();
+        var summary = await RunAsync(tally =>
+        {
+            var resolver = new PlaylistPathResolver();
+
+            // First pass: read and resolve every entry, so the resolver learns where the server's paths live.
+            var entries = new List<PlaylistEntry>();
+            foreach (var playlist in playlists)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                IReadOnlyList<string> lines;
+                try { lines = PlaylistReader.ReadEntries(playlist); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+                {
+                    skippedPlaylists.Add(playlist);
+                    continue;
+                }
+
+                var name = Path.GetFileNameWithoutExtension(playlist);
+                var playlistFolder = Path.GetDirectoryName(Path.GetFullPath(playlist)) ?? "";
+                foreach (var line in lines)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var path = Resolve(resolver, line, playlistFolder, out var exists);
+                    entries.Add(new(name, line, playlistFolder, path, exists));
+                    Interlocked.Increment(ref tally.Found); // entries read so far; set to the real count below
+                    tally.Report(false);
+                }
+            }
+
+            // Second pass: a missing song listed before the first found one came back as written ("/music/…"); now
+            // that the mapping is known, give it the path it would have here, so it reads right and isn't listed twice.
+            if (resolver.Mappings.Count > 0)
+            {
+                foreach (var entry in entries)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (entry.Exists || entry.Path != entry.Line) continue;
+                    entry.Path = Resolve(resolver, entry.Line, entry.PlaylistFolder, out var exists);
+                    entry.Exists = exists;
+                }
+            }
+
+            // Merge: a song in several playlists is checked once and names them all.
+            var byPath = new Dictionary<string, Item>(StringComparer.OrdinalIgnoreCase);
+            var order = new List<Item>();
+            foreach (var entry in entries)
+            {
+                if (!AudioFormats.IsAudioFile(entry.Path)) continue;
+                if (byPath.TryGetValue(entry.Path, out var known))
+                {
+                    if (!known.Playlists!.Contains(entry.Playlist)) known.Playlists.Add(entry.Playlist);
+                    continue;
+                }
+                var item = new Item(entry.Path, [entry.Playlist], entry.Exists);
+                byPath.Add(entry.Path, item);
+                order.Add(item);
+            }
+            Volatile.Write(ref tally.Found, order.Count(i => i.Exists));
+            Volatile.Write(ref tally.Missing, order.Count(i => !i.Exists));
+            return order;
+        }, criteria, progress, cancellationToken);
+
+        return summary with { SkippedPlaylists = [.. skippedPlaylists] };
+    }
+
+    /// <summary>One line of one playlist, and where it points on this PC.</summary>
+    private sealed class PlaylistEntry(string playlist, string line, string playlistFolder, string path, bool exists)
+    {
+        public string Playlist { get; } = playlist;
+        public string Line { get; } = line;
+        public string PlaylistFolder { get; } = playlistFolder;
+        public string Path { get; set; } = path;
+        public bool Exists { get; set; } = exists;
+    }
+
+    /// <summary>A path the system can't use (a character Windows forbids, say) is a missing song, not a failed scan.</summary>
+    private static string Resolve(PlaylistPathResolver resolver, string line, string playlistFolder, out bool exists)
+    {
+        try { return resolver.Resolve(line, playlistFolder, out exists); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            exists = false;
+            return line;
+        }
+    }
+
+    /// <summary>Lists everything first, so progress can show a total, then checks the files in parallel.</summary>
+    private async Task<ScanSummary> RunAsync(
+        Func<Tally, List<Item>> list,
+        QualityCriteria criteria,
+        IProgress<ScanProgress>? progress,
+        CancellationToken cancellationToken)
+    {
+        var tally = new Tally(progress);
+        var results = new ConcurrentBag<ScanResult>();
+
+        void Check(AudioInfo info, Item item)
+        {
+            var reasons = QualityEvaluator.Evaluate(info, criteria);
+            if (reasons.Count == 0) return;
+            results.Add(new ScanResult(info, reasons, item.Playlists));
+            Interlocked.Increment(ref tally.Flagged);
         }
 
         var cancelled = false;
         try
         {
-            // List everything first, so progress can show a total.
-            var files = await Task.Run(() =>
-            {
-                var list = new List<string>();
-                foreach (var file in ListFiles(root, skippedFolders))
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    if (!AudioFormats.IsAudioFile(file)) continue;
-                    list.Add(file);
-                    Interlocked.Increment(ref found);
-                    Report(false);
-                }
-                return list;
-            }, cancellationToken);
-            Volatile.Write(ref listingDone, true);
-            Report(true);
+            var items = await Task.Run(() => list(tally), cancellationToken);
+            foreach (var item in items.Where(i => !i.Exists))
+                Check(AudioInfo.NotFound(item.Path), item);
+            Volatile.Write(ref tally.ListingDone, true);
+            tally.Report(true);
 
-            await Parallel.ForEachAsync(files, new ParallelOptions
+            await Parallel.ForEachAsync(items.Where(i => i.Exists), new ParallelOptions
             {
                 MaxDegreeOfParallelism = Math.Max(1, maxParallelism),
                 CancellationToken = cancellationToken,
-            }, (file, _) =>
+            }, (item, _) =>
             {
                 AudioInfo info;
-                try { info = probe.Probe(file); }
-                catch (Exception ex) { info = AudioInfo.Unreadable(file, ex.Message); }
+                try { info = probe.Probe(item.Path); }
+                catch (Exception ex) { info = AudioInfo.Unreadable(item.Path, ex.Message); }
 
-                if (!info.IsReadable) Interlocked.Increment(ref unreadable);
-                var reasons = QualityEvaluator.Evaluate(info, criteria);
-                if (reasons.Count > 0)
-                {
-                    results.Add(new ScanResult(info, reasons));
-                    Interlocked.Increment(ref flagged);
-                }
-                Interlocked.Increment(ref scanned);
-                Report(false);
+                if (!info.IsReadable) Interlocked.Increment(ref tally.Unreadable);
+                Check(info, item);
+                Interlocked.Increment(ref tally.Scanned);
+                tally.Report(false);
                 return ValueTask.CompletedTask;
             });
         }
@@ -82,11 +209,10 @@ public sealed class LibraryScanner(IAudioProbe probe, int maxParallelism = 4)
         {
             cancelled = true;
         }
-        Report(true);
+        tally.Report(true);
 
         var sorted = results.OrderBy(r => r.Info.Path, StringComparer.OrdinalIgnoreCase).ToList();
-        lock (skippedFolders)
-            return new ScanSummary(sorted, scanned, unreadable, cancelled, clock.Elapsed, [.. skippedFolders]);
+        return new ScanSummary(sorted, tally.Scanned, tally.Unreadable, cancelled, tally.Elapsed, [], tally.Missing);
     }
 
     private static readonly EnumerationOptions OneLevel = new()

@@ -17,11 +17,38 @@ public sealed partial class MainViewModel : ObservableObject
     public MainViewModel(SettingsStore store)
     {
         this.store = store;
+        Playlists.CollectionChanged += (_, _) =>
+        {
+            OnPropertyChanged(nameof(Problem));
+            ScanCommand.NotifyCanExecuteChanged();
+            ClearPlaylistsCommand.NotifyCanExecuteChanged();
+        };
         Apply(store.Load());
     }
 
     /// <summary>Shows a folder picker starting at the given folder; set by the window.</summary>
     public Func<string, string?> PickFolder { get; set; } = _ => null;
+
+    /// <summary>Shows a multi-select .m3u/.m3u8 picker starting at the given folder; set by the window.</summary>
+    public Func<string, IReadOnlyList<string>?> PickPlaylists { get; set; } = _ => null;
+
+    /// <summary>The playlists to scan, in the order they were added.</summary>
+    public ObservableCollection<string> Playlists { get; } = [];
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ScanFolderMode), nameof(Problem)), NotifyCanExecuteChangedFor(nameof(ScanCommand))]
+    private bool scanPlaylists;
+
+    public bool ScanFolderMode
+    {
+        get => !ScanPlaylists;
+        set => ScanPlaylists = !value;
+    }
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(Problem)), NotifyCanExecuteChangedFor(nameof(ScanCommand))]
+    private bool includeMissing;
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(Problem)), NotifyCanExecuteChangedFor(nameof(ScanCommand))]
+    private bool csvPlaylists;
 
     public static IReadOnlyList<int> BitrateChoices { get; } = [96, 128, 160, 192, 224, 256, 320];
     public static IReadOnlyList<int> SampleRateChoices { get; } = [22050, 32000, 44100, 48000, 96000];
@@ -115,18 +142,30 @@ public sealed partial class MainViewModel : ObservableObject
 
     private CsvColumns CsvColumns =>
         (CsvArtist ? CsvColumns.Artist : 0) | (CsvSong ? CsvColumns.Song : 0) | (CsvAlbum ? CsvColumns.Album : 0) |
-        (CsvFullPath ? CsvColumns.FullPath : 0) | (CsvAudioDetails ? CsvColumns.AudioDetails : 0) | (CsvReasons ? CsvColumns.Reasons : 0);
+        (CsvFullPath ? CsvColumns.FullPath : 0) | (CsvAudioDetails ? CsvColumns.AudioDetails : 0) | (CsvReasons ? CsvColumns.Reasons : 0) |
+        (CsvPlaylists ? CsvColumns.Playlists : 0);
+
+    /// <summary>The columns a scan in the current mode writes: a folder scan has no playlists to name.</summary>
+    private CsvColumns ColumnsToWrite => ScanPlaylists ? CsvColumns : CsvColumns & ~CsvColumns.Playlists;
 
     /// <summary>Why Scan is unavailable, or null when it's ready.</summary>
     public string? Problem
     {
         get
         {
-            if (string.IsNullOrWhiteSpace(ScanFolder)) return "Choose a folder to scan.";
-            if (!Directory.Exists(ScanFolder)) return "The folder to scan doesn't exist.";
-            if (!CheckBitrate && !FlagAllLossy && !CheckSampleRate && !CheckBitDepth && !IncludeUnreadable) return "Choose at least one quality check.";
+            if (ScanPlaylists)
+            {
+                if (Playlists.Count == 0) return "Add at least one playlist.";
+            }
+            else
+            {
+                if (string.IsNullOrWhiteSpace(ScanFolder)) return "Choose a folder to scan.";
+                if (!Directory.Exists(ScanFolder)) return "The folder to scan doesn't exist.";
+            }
+            if (!CheckBitrate && !FlagAllLossy && !CheckSampleRate && !CheckBitDepth && !IncludeUnreadable && !(ScanPlaylists && IncludeMissing))
+                return "Choose at least one quality check.";
             if (!WriteCsv && !WriteM3u) return "Choose CSV, M3U or both.";
-            if (WriteCsv && CsvColumns == CsvColumns.None) return "Choose at least one CSV column.";
+            if (WriteCsv && ColumnsToWrite == CsvColumns.None) return "Choose at least one CSV column.";
             if (string.IsNullOrWhiteSpace(OutputFolder)) return "Choose an output folder.";
             return null;
         }
@@ -134,7 +173,10 @@ public sealed partial class MainViewModel : ObservableObject
 
     public AppSettings ToSettings() => new()
     {
+        ScanMode = ScanPlaylists ? ScanMode.Playlists : ScanMode.Folder,
         ScanFolder = ScanFolder,
+        Playlists = [.. Playlists],
+        IncludeMissing = IncludeMissing,
         OutputFolder = OutputFolder,
         CheckBitrate = CheckBitrate,
         BitrateKbps = BitrateKbps,
@@ -161,7 +203,10 @@ public sealed partial class MainViewModel : ObservableObject
 
     private void Apply(AppSettings s)
     {
+        ScanPlaylists = s.ScanMode == ScanMode.Playlists;
         ScanFolder = s.ScanFolder;
+        AddPlaylistPaths(s.Playlists);
+        IncludeMissing = s.IncludeMissing;
         OutputFolder = string.IsNullOrWhiteSpace(s.OutputFolder)
             ? Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)
             : s.OutputFolder;
@@ -175,13 +220,14 @@ public sealed partial class MainViewModel : ObservableObject
         IncludeUnreadable = s.IncludeUnreadable;
         WriteCsv = s.Output.WriteCsv;
         WriteM3u = s.Output.WriteM3u;
-        var columns = s.Output.CsvColumns == CsvColumns.None ? CsvColumns.All : s.Output.CsvColumns;
+        var columns = s.Output.CsvColumns == CsvColumns.None ? CsvColumns.Default : s.Output.CsvColumns;
         CsvArtist = columns.HasFlag(CsvColumns.Artist);
         CsvSong = columns.HasFlag(CsvColumns.Song);
         CsvAlbum = columns.HasFlag(CsvColumns.Album);
         CsvFullPath = columns.HasFlag(CsvColumns.FullPath);
         CsvAudioDetails = columns.HasFlag(CsvColumns.AudioDetails);
         CsvReasons = columns.HasFlag(CsvColumns.Reasons);
+        CsvPlaylists = columns.HasFlag(CsvColumns.Playlists);
         M3uFullPath = s.Output.M3uStyle == M3uEntryStyle.FullPath;
     }
 
@@ -199,6 +245,63 @@ public sealed partial class MainViewModel : ObservableObject
         if (PickFolder(OutputFolder) is { } folder) OutputFolder = folder;
     }
 
+    /// <summary>Where the pickers start: the folder of the last playlist added.</summary>
+    private string PlaylistStartFolder => Playlists.Count > 0 ? Path.GetDirectoryName(Playlists[^1]) ?? "" : "";
+
+    [RelayCommand]
+    private void AddPlaylists()
+    {
+        if (PickPlaylists(PlaylistStartFolder) is { } files) AddPlaylistPaths(files);
+    }
+
+    [RelayCommand]
+    private void AddPlaylistFolder()
+    {
+        if (PickFolder(PlaylistStartFolder) is not { } folder) return;
+        try
+        {
+            var files = Directory.EnumerateFiles(folder)
+                .Where(PlaylistReader.IsPlaylistFile)
+                .Order(StringComparer.CurrentCultureIgnoreCase)
+                .ToList();
+            var added = AddPlaylistPaths(files);
+            Status = files.Count == 0
+                ? $"No .m3u or .m3u8 playlists in {folder}."
+                : $"Added {added:N0} playlist{(added == 1 ? "" : "s")} from {folder}" + (added < files.Count ? $" ({files.Count - added:N0} already listed)." : ".");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Status = $"Couldn't open {folder}: {ex.Message}";
+        }
+    }
+
+    /// <summary>Removes the playlists selected in the list; the window passes the list's selected items.</summary>
+    [RelayCommand]
+    private void RemovePlaylists(System.Collections.IList? selected)
+    {
+        if (selected is null) return;
+        foreach (var path in selected.Cast<string>().ToList())
+            Playlists.Remove(path);
+    }
+
+    private bool CanClearPlaylists() => Playlists.Count > 0;
+
+    [RelayCommand(CanExecute = nameof(CanClearPlaylists))]
+    private void ClearPlaylists() => Playlists.Clear();
+
+    /// <summary>Adds the paths not already listed, and returns how many were added.</summary>
+    private int AddPlaylistPaths(IEnumerable<string> paths)
+    {
+        var added = 0;
+        foreach (var path in paths)
+        {
+            if (string.IsNullOrWhiteSpace(path) || Playlists.Contains(path, StringComparer.OrdinalIgnoreCase)) continue;
+            Playlists.Add(path);
+            added++;
+        }
+        return added;
+    }
+
     private bool CanScan() => !IsScanning && Problem is null;
 
     [RelayCommand(CanExecute = nameof(CanScan), IncludeCancelCommand = true)]
@@ -209,9 +312,10 @@ public sealed partial class MainViewModel : ObservableObject
         Results = [];
         Found = Scanned = 0;
         IsListing = true;
-        Status = "Finding audio files…";
+        Status = ScanPlaylists ? "Reading playlists…" : "Finding audio files…";
         SaveSettings();
         var settings = ToSettings();
+        var output = settings.Output with { CsvColumns = ColumnsToWrite };
 
         try
         {
@@ -220,24 +324,30 @@ public sealed partial class MainViewModel : ObservableObject
                 Found = p.Found;
                 Scanned = p.Scanned;
                 IsListing = !p.ListingDone;
+                var notFound = settings.ScanMode == ScanMode.Playlists ? $" · {p.Missing:N0} not found" : "";
                 Status = p.ListingDone
-                    ? $"Scanned {p.Scanned:N0} of {p.Found:N0} · {p.Flagged:N0} flagged · {p.Unreadable:N0} unreadable"
-                    : $"Finding audio files… {p.Found:N0} so far";
+                    ? $"Scanned {p.Scanned:N0} of {p.Found:N0} · {p.Flagged:N0} flagged · {p.Unreadable:N0} unreadable{notFound}"
+                    : settings.ScanMode == ScanMode.Playlists
+                        ? $"Reading playlists… {p.Found + p.Missing:N0} songs so far"
+                        : $"Finding audio files… {p.Found:N0} so far";
             });
 
             var scanner = new LibraryScanner(new TagLibAudioProbe());
-            var summary = await scanner.ScanAsync(settings.ScanFolder, settings.ToCriteria(), progress, cancellationToken);
+            var summary = settings.ScanMode == ScanMode.Playlists
+                ? await scanner.ScanPlaylistsAsync(settings.Playlists, settings.ToCriteria(), progress, cancellationToken)
+                : await scanner.ScanAsync(settings.ScanFolder, settings.ToCriteria(), progress, cancellationToken);
             Results = summary.Flagged;
 
-            lastOutputs = await Task.Run(() => ReportExporter.Export(summary.Flagged, settings.Output, settings.OutputFolder, DateTime.Now));
+            lastOutputs = await Task.Run(() => ReportExporter.Export(summary.Flagged, output, settings.OutputFolder, DateTime.Now));
             HasOutput = lastOutputs.Count > 0;
 
             var what = summary.Cancelled ? "Cancelled after" : "Done:";
             var saved = lastOutputs.Count == 0
                 ? "Nothing flagged, so no files were saved."
                 : $"Saved {string.Join(" and ", lastOutputs.Select(Path.GetFileName))}" + (summary.Cancelled ? " (partial list)." : ".");
+            var notFound = settings.ScanMode == ScanMode.Playlists ? $" · {summary.Missing:N0} not found on disk" : "";
             Status = $"{what} {summary.Scanned:N0} files scanned in {CsvReportWriter.FormatDuration(summary.Elapsed)} · {summary.Flagged.Count:N0} flagged · " +
-                     $"{summary.Unreadable:N0} unreadable. {saved}" + SkippedText(summary.SkippedFolders);
+                     $"{summary.Unreadable:N0} unreadable{notFound}. {saved}" + SkippedText(summary.SkippedFolders) + SkippedPlaylistsText(summary.SkippedPlaylists);
         }
         catch (Exception ex)
         {
@@ -256,6 +366,14 @@ public sealed partial class MainViewModel : ObservableObject
         0 => "",
         1 => $" Couldn't open 1 folder, so it was skipped: {skipped[0]}",
         _ => $" Couldn't open {skipped.Count:N0} folders, so they were skipped, including {skipped[0]}",
+    };
+
+    /// <summary>Names the playlists the scan couldn't read, so their songs aren't silently missing.</summary>
+    private static string SkippedPlaylistsText(IReadOnlyList<string> skipped) => skipped.Count switch
+    {
+        0 => "",
+        1 => $" Couldn't read 1 playlist, so it was skipped: {skipped[0]}",
+        _ => $" Couldn't read {skipped.Count:N0} playlists, so they were skipped, including {skipped[0]}",
     };
 
     /// <summary>

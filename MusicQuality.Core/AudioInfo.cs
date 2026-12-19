@@ -20,6 +20,8 @@ public sealed record AudioInfo
     public string? Error { get; init; }
     /// <summary>Set when the file could be read but TagLib found signs of damage. Its details are still checked as usual.</summary>
     public string? Damage { get; init; }
+    /// <summary>Set for a playlist entry whose file isn't on disk. Such a file is never probed, and <see cref="Error"/> says "Not found".</summary>
+    public bool IsMissing { get; init; }
 
     public bool IsReadable => Error is null;
 
@@ -35,4 +37,6 @@ public sealed record AudioInfo
         SizeBytes = sizeBytes,
         Error = error,
     };
+
+    public static AudioInfo NotFound(string path) => Unreadable(path, "Not found") with { IsMissing = true };
 }

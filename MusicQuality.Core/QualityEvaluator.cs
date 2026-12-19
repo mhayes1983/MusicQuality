@@ -7,6 +7,8 @@ public static class QualityEvaluator
     /// <summary>Every reason the file falls short. An empty list means it passes. Unknown values are never flagged.</summary>
     public static IReadOnlyList<string> Evaluate(AudioInfo info, QualityCriteria criteria)
     {
+        if (info.IsMissing)
+            return criteria.IncludeMissing ? ["Not found"] : [];
         if (!info.IsReadable)
             return criteria.IncludeUnreadable ? [$"Unreadable: {info.Error}"] : [];
 

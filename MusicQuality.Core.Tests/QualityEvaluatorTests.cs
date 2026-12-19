@@ -69,6 +69,14 @@ public class QualityEvaluatorTests
     }
 
     [Fact]
+    public void MissingFilesAreListedOnlyWhenAskedAndNeverAsUnreadable()
+    {
+        var info = AudioInfo.NotFound(@"C:\Music\gone.mp3");
+        Assert.Equal(["Not found"], QualityEvaluator.Evaluate(info, new() { IncludeMissing = true, IncludeUnreadable = true }));
+        Assert.Empty(QualityEvaluator.Evaluate(info, new() { IncludeUnreadable = true, FlagAllLossy = true }));
+    }
+
+    [Fact]
     public void DamagedFilesAreListedOnlyWhenAskedAndStillChecked()
     {
         var info = TestSupport.Lossy(128) with { Damage = "MPEG frame sync lost" };

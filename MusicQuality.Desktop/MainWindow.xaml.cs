@@ -14,7 +14,20 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         viewModel.PickFolder = PickFolder;
+        viewModel.PickPlaylists = PickPlaylists;
         DataContext = viewModel;
+    }
+
+    private string[]? PickPlaylists(string start)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Add playlists",
+            Filter = "M3U playlists (*.m3u, *.m3u8)|*.m3u;*.m3u8|All files (*.*)|*.*",
+            Multiselect = true,
+        };
+        if (Directory.Exists(start)) dialog.InitialDirectory = start;
+        return dialog.ShowDialog(this) == true ? dialog.FileNames : null;
     }
 
     private string? PickFolder(string start)
