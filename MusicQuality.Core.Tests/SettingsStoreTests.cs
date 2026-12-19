@@ -102,4 +102,82 @@ public class SettingsStoreTests
         Assert.Null(criteria.MinBitrateKbps);
         Assert.Equal(44100, criteria.MinSampleRateHz);
     }
+
+    [Fact]
+    public void NavidromeChoicesRoundTripWithThePasswordEncrypted()
+    {
+        using var folder = new TempFolder();
+        var store = new SettingsStore(Path.Combine(folder.Path, "settings.json"));
+        var settings = new AppSettings
+        {
+            ScanMode = ScanMode.Navidrome,
+            Navidrome = new()
+            {
+                ServerUrl = "http://192.168.1.195:30043",
+                Username = "me",
+                PlaylistIds = ["a1", "b2"],
+                RememberPassword = true,
+                ProtectedPassword = PasswordProtector.Protect("sesame"),
+            },
+        };
+
+        store.Save(settings);
+        var loaded = store.Load();
+
+        Assert.Equivalent(settings, loaded, strict: true);
+        Assert.Contains("\"Navidrome\"", File.ReadAllText(store.Path));
+        Assert.DoesNotContain("sesame", File.ReadAllText(store.Path));
+        Assert.Equal("sesame", PasswordProtector.Unprotect(loaded.Navidrome.ProtectedPassword));
+    }
+
+    [Fact]
+    public void SettingsSavedBeforeNavidromeLoadWithNavidromeDefaults()
+    {
+        // A file as the version with playlist scans wrote it.
+        using var folder = new TempFolder();
+        var json = """
+            {
+              "ScanMode": "Playlists",
+              "ScanFolder": "D:\\Music",
+              "Playlists": ["Z:\\Lists\\Rock.m3u"],
+              "OutputFolder": "D:\\Reports",
+              "CheckBitrate": true,
+              "BitrateKbps": 192,
+              "FlagAllLossy": false,
+              "CheckSampleRate": false,
+              "SampleRateHz": 44100,
+              "CheckBitDepth": false,
+              "BitDepth": 16,
+              "IncludeUnreadable": true,
+              "IncludeMissing": false,
+              "Output": { "WriteCsv": true, "WriteM3u": false, "CsvColumns": "All, Playlists", "M3uStyle": "FullPath" }
+            }
+            """;
+        var settings = new SettingsStore(folder.File("settings.json", json)).Load();
+
+        Assert.Equal(ScanMode.Playlists, settings.ScanMode);
+        Assert.Equal([@"Z:\Lists\Rock.m3u"], settings.Playlists);
+        Assert.Equal(192, settings.BitrateKbps);
+        Assert.False(settings.IncludeMissing);
+        Assert.Equivalent(new NavidromeSettings(), settings.Navidrome, strict: true);
+        Assert.True(settings.Navidrome.RememberPassword);
+    }
+
+    [Theory]
+    [InlineData("{\"Navidrome\": null}")]
+    [InlineData("{\"Navidrome\": {\"ServerUrl\": null, \"Username\": null, \"PlaylistIds\": null}}")]
+    public void NullNavidromeValuesGiveDefaults(string json)
+    {
+        using var folder = new TempFolder();
+        var settings = new SettingsStore(folder.File("settings.json", json)).Load();
+        Assert.Equivalent(new AppSettings(), settings, strict: true);
+    }
+
+    [Fact]
+    public void UnreadableCheckDoesNotApplyToNavidromeScans()
+    {
+        Assert.False(new AppSettings { ScanMode = ScanMode.Navidrome, IncludeUnreadable = true }.ToCriteria().IncludeUnreadable);
+        Assert.False(new AppSettings { ScanMode = ScanMode.Navidrome, IncludeMissing = true }.ToCriteria().IncludeMissing);
+        Assert.True(new AppSettings { ScanMode = ScanMode.Folder, IncludeUnreadable = true }.ToCriteria().IncludeUnreadable);
+    }
 }

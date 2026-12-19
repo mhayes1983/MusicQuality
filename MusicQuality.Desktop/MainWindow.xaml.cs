@@ -16,7 +16,11 @@ public partial class MainWindow : Window
         viewModel.PickFolder = PickFolder;
         viewModel.PickPlaylists = PickPlaylists;
         DataContext = viewModel;
+        // A PasswordBox can't be bound, so the remembered password is put in by hand and changes are copied back.
+        NavidromePasswordBox.Password = viewModel.NavidromePassword;
     }
+
+    private void OnNavidromePasswordChanged(object sender, RoutedEventArgs e) => viewModel.NavidromePassword = NavidromePasswordBox.Password;
 
     private string[]? PickPlaylists(string start)
     {

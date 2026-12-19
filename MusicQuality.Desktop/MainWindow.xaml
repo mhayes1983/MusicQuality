@@ -50,7 +50,8 @@
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="Scan" VerticalAlignment="Center" Margin="0,0,16,0" />
                             <RadioButton GroupName="Mode" Content="A music folder" IsChecked="{Binding ScanFolderMode}" Margin="0,0,16,0" />
-                            <RadioButton GroupName="Mode" Content="Playlists (.m3u, .m3u8)" IsChecked="{Binding ScanPlaylists}" Margin="0" />
+                            <RadioButton GroupName="Mode" Content="Playlists (.m3u, .m3u8)" IsChecked="{Binding ScanPlaylists}" Margin="0,0,16,0" />
+                            <RadioButton GroupName="Mode" Content="Navidrome playlists" IsChecked="{Binding ScanNavidrome}" Margin="0" />
                         </StackPanel>
                     </GroupBox.Header>
                     <Grid>
@@ -77,6 +78,60 @@
                                 </ListBox.ItemContainerStyle>
                             </ListBox>
                         </DockPanel>
+                        <StackPanel Visibility="{Binding ScanNavidrome, Converter={StaticResource Visible}}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="180" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition /><RowDefinition />
+                                </Grid.RowDefinitions>
+                                <TextBlock Text="Server" VerticalAlignment="Center" Margin="0,0,8,4" />
+                                <TextBox Grid.Column="1" Margin="0,0,0,4" Text="{Binding NavidromeUrl, UpdateSourceTrigger=PropertyChanged}"
+                                         AutomationProperties.Name="Navidrome server address" ToolTip="For example http://192.168.1.10:4533" />
+                                <TextBlock Grid.Column="2" Text="Username" VerticalAlignment="Center" Margin="12,0,8,4" />
+                                <TextBox Grid.Column="3" Margin="0,0,0,4" Text="{Binding NavidromeUsername, UpdateSourceTrigger=PropertyChanged}"
+                                         AutomationProperties.Name="Navidrome username" />
+
+                                <TextBlock Grid.Row="1" Text="Password" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <DockPanel Grid.Row="1" Grid.Column="1">
+                                    <CheckBox DockPanel.Dock="Right" Content="Remember password" Margin="12,0,0,0" IsChecked="{Binding RememberPassword}"
+                                              ToolTip="Kept encrypted for your Windows account only" />
+                                    <PasswordBox x:Name="NavidromePasswordBox" PasswordChanged="OnNavidromePasswordChanged"
+                                                 AutomationProperties.Name="Navidrome password" />
+                                </DockPanel>
+                                <StackPanel Grid.Row="1" Grid.Column="2" Grid.ColumnSpan="2" Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <Button Content="Test connection" Margin="12,0,8,0" Command="{Binding TestConnectionCommand}" />
+                                    <Button Content="Load playlists" Command="{Binding LoadNavidromePlaylistsCommand}" />
+                                </StackPanel>
+                            </Grid>
+                            <TextBlock Margin="0,6,0,0" Foreground="OrangeRed" TextWrapping="Wrap" Text="{Binding NavidromeWarning}"
+                                       Visibility="{Binding HasNavidromeWarning, Converter={StaticResource Visible}}" />
+                            <DockPanel Margin="0,8,0,0">
+                                <CheckBox DockPanel.Dock="Left" Content="Select all" VerticalAlignment="Top"
+                                          IsChecked="{Binding AllNavidromePlaylistsSelected}" IsEnabled="{Binding NavidromePlaylistsLoaded}" />
+                                <TextBlock DockPanel.Dock="Bottom" Margin="0,4,0,0" Opacity="0.7" Text="{Binding NavidromeSelectionText}" TextWrapping="Wrap" />
+                                <ListBox ItemsSource="{Binding NavidromePlaylists}" Height="120" AutomationProperties.Name="Navidrome playlists to scan">
+                                    <ListBox.ItemContainerStyle>
+                                        <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                                            <Setter Property="Padding" Value="8,0" />
+                                            <Setter Property="MinHeight" Value="0" />
+                                        </Style>
+                                    </ListBox.ItemContainerStyle>
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate DataType="{x:Type local:NavidromePlaylistChoice}">
+                                            <StackPanel Orientation="Horizontal">
+                                                <CheckBox Content="{Binding Name}" IsChecked="{Binding IsSelected}" Margin="0,0,12,0" />
+                                                <TextBlock Text="{Binding Details}" Opacity="0.7" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </DockPanel>
+                        </StackPanel>
                     </Grid>
                 </GroupBox>
 
@@ -113,7 +168,8 @@
                                    Text="CD quality is 16-bit." />
 
                         <WrapPanel Grid.Row="4" Grid.ColumnSpan="3">
-                            <CheckBox Content="Unreadable or damaged files" IsChecked="{Binding IncludeUnreadable}" />
+                            <CheckBox Content="Unreadable or damaged files" IsChecked="{Binding IncludeUnreadable}" IsEnabled="{Binding UnreadableApplies}"
+                                      ToolTip="Not for Navidrome scans, which use what the server reports and open no files" ToolTipService.ShowOnDisabled="True" />
                             <CheckBox Content="Songs in a playlist but missing from disk" IsChecked="{Binding IncludeMissing}" IsEnabled="{Binding ScanPlaylists}"
                                       ToolTip="Playlist scans only: listed as &quot;Not found&quot;" />
                         </WrapPanel>
@@ -132,8 +188,8 @@
                                 <CheckBox Content="Audio details" IsChecked="{Binding CsvAudioDetails}"
                                           ToolTip="Format, codec, lossless, bitrate, sample rate, bit depth, channels, duration and size" />
                                 <CheckBox Content="Reasons" IsChecked="{Binding CsvReasons}" />
-                                <CheckBox Content="Playlists" IsChecked="{Binding CsvPlaylists}" IsEnabled="{Binding ScanPlaylists}"
-                                          ToolTip="Which playlists each song is in (playlist scans only)" />
+                                <CheckBox Content="Playlists" IsChecked="{Binding CsvPlaylists}" IsEnabled="{Binding NamesPlaylists}"
+                                          ToolTip="Which playlists each song is in (playlist and Navidrome scans only)" />
                             </WrapPanel>
                         </WrapPanel>
                         <WrapPanel Margin="0,6,0,0">
