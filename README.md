@@ -22,7 +22,7 @@ A Windows desktop app that scans a music collection and lists the files below th
 - Each flagged file lists every reason it fell short
 - **CSV** output with the columns you choose: Artist, Song name, Album, Full path, Audio details (format, codec, lossless, bitrate, sample rate, bit depth, channels, duration, size), Reasons, for playlist and Navidrome scans Playlists (which playlists each song is in), and for Navidrome scans Better copy (its quality and album, and its path). It opens in Excel with accented names intact. A tag starting with `=`, `+`, `-` or `@` gets a leading `'`, so a spreadsheet shows it as text instead of running it as a formula.
 - **M3U** output (`.m3u8`) as either a playlist of full paths that players can open, or a plain "Artist - Song name" list to work from. Unreadable and "Not found" files are left out, since there's nothing to play.
-- Progress while it scans and a preview of the flagged files. You can Cancel or close the window at any time, and what was found so far is still saved.
+- Progress while it scans and a preview of the flagged files, which scrolls sideways on a narrow window; drag a column's edge to resize it. You can Cancel or close the window at any time, and what was found so far is still saved.
 - Output files are named by date and time, so runs never overwrite each other (two in the same second get a `-2` suffix). When nothing is flagged, no files are written.
 - Remembers your last folder, playlists or Navidrome server and playlists, checks and output choices
 - Follows Windows light and dark mode
