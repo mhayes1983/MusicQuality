@@ -38,6 +38,30 @@ internal sealed class FakeNavidromeClient : INavidromeClient
             : Task.FromResult(new NavidromePlaylistDetail(data.Playlist, data.Entries));
     }
 
+    /// <summary>Every update sent, in order.</summary>
+    public List<(string PlaylistId, IReadOnlyList<string> SongIds)> Updates { get; } = [];
+    /// <summary>Updates to these playlists fail.</summary>
+    public HashSet<string> FailUpdates { get; } = [];
+    /// <summary>Updates to these playlists are taken, but the server keeps only the first song.</summary>
+    public HashSet<string> MangleUpdates { get; } = [];
+
+    /// <summary>Every song the server has held, so a song taken out of every playlist can still be put back.</summary>
+    private readonly Dictionary<string, NavidromeSong> known = [];
+
+    /// <summary>Replaces the playlist's songs, looking each ID up among every song the server has held.</summary>
+    public Task UpdatePlaylistAsync(string playlistId, IReadOnlyList<string> songIds, CancellationToken cancellationToken = default)
+    {
+        Updates.Add((playlistId, songIds));
+        if (FailUpdates.Contains(playlistId)) return Task.FromException(new NavidromeException("Not authorized", 50));
+
+        foreach (var song in Playlists.SelectMany(p => p.Entries).Concat(Library)) known.TryAdd(song.Id, song);
+        var songs = songIds.Select(id => known[id]).ToList();
+        if (MangleUpdates.Contains(playlistId)) songs = songs.Take(1).ToList();
+        var index = Playlists.FindIndex(p => p.Playlist.Id == playlistId);
+        Playlists[index] = new(Playlists[index].Playlist with { SongCount = songs.Count }, songs);
+        return Task.CompletedTask;
+    }
+
     /// <summary>Every song search3 can find. The fake returns them all: narrowing them down is the matcher's job.</summary>
     public List<NavidromeSong> Library { get; } = [];
     public List<string> Searches { get; } = [];
@@ -382,6 +406,38 @@ public class NavidromeClientTests
         Assert.Contains("songCount=100", handler.Requests[0].Body);
         Assert.Contains("albumCount=0", handler.Requests[0].Body);
         Assert.Equal(["A", "B"], song.Artists!);
+    }
+
+    [Fact]
+    public async Task UpdateSendsThePlaylistAndEverySongInOrderInTheBody()
+    {
+        var (client, handler) = Client(Ok);
+
+        await client.UpdatePlaylistAsync("pl 1", ["b", "a", "c"]);
+
+        var (method, uri, body) = Assert.Single(handler.Requests);
+        Assert.Equal(HttpMethod.Post, method);
+        Assert.Equal("http://192.168.1.195:30043/rest/createPlaylist", uri.ToString());
+        Assert.Contains("playlistId=pl+1", body);
+        Assert.Contains("songId=b&songId=a&songId=c", body);
+    }
+
+    [Fact]
+    public async Task UpdateNeverEmptiesAPlaylist()
+    {
+        var (client, handler) = Client(Ok);
+
+        await Assert.ThrowsAsync<ArgumentException>(() => client.UpdatePlaylistAsync("p", []));
+        Assert.Empty(handler.Requests);
+    }
+
+    [Fact]
+    public async Task UpdateRefusedByTheServerThrows()
+    {
+        var (client, _) = Client("""{"subsonic-response":{"status":"failed","error":{"code":50,"message":"not authorized"}}}""");
+
+        var ex = await Assert.ThrowsAsync<NavidromeException>(() => client.UpdatePlaylistAsync("p", ["a"]));
+        Assert.Equal(50, ex.Code);
     }
 
     [Fact]

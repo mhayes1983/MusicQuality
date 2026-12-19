@@ -104,9 +104,18 @@ public sealed class NavidromeException(string message, int? code = null, Excepti
     public int? Code { get; } = code;
 }
 
-/// <summary>Reads from a Navidrome (Subsonic API) server. Nothing here changes the server.</summary>
+/// <summary>
+/// Talks to a Navidrome (Subsonic API) server. Everything here only reads, except
+/// <see cref="UpdatePlaylistAsync"/>, which only <see cref="PlaylistUpdater"/> calls.
+/// </summary>
 public interface INavidromeClient
 {
+    /// <summary>
+    /// Replaces a playlist's songs with <paramref name="songIds"/>, in that order (<c>createPlaylist</c> with
+    /// <c>playlistId</c>). Navidrome refuses it for a playlist the user doesn't own.
+    /// </summary>
+    Task UpdatePlaylistAsync(string playlistId, IReadOnlyList<string> songIds, CancellationToken cancellationToken = default);
+
     /// <summary>Checks the address and the sign-in. Throws when either is wrong.</summary>
     Task PingAsync(CancellationToken cancellationToken = default);
 

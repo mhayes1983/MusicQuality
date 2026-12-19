@@ -12,22 +12,22 @@ namespace MusicQuality.Core;
 public sealed record BetterCopy(string SongId, AudioInfo Info, int Choices)
 {
     /// <summary>The copy's quality in a few words, such as "FLAC 24-bit 96 kHz" or "MP3 320 kbps".</summary>
-    public string Quality
+    public string Quality => DescribeQuality(Info);
+
+    /// <summary>Any song's quality in a few words: format, then bit depth and sample rate if lossless, or bitrate if lossy.</summary>
+    public static string DescribeQuality(AudioInfo info)
     {
-        get
+        var parts = new List<string> { info.Format };
+        if (info.IsLossless)
         {
-            var parts = new List<string> { Info.Format };
-            if (Info.IsLossless)
-            {
-                if (Info.BitDepth is { } bits) parts.Add($"{bits.ToString(CultureInfo.InvariantCulture)}-bit");
-                if (Info.SampleRateHz is { } hz) parts.Add($"{(hz / 1000.0).ToString("0.##", CultureInfo.InvariantCulture)} kHz");
-            }
-            else if (Info.BitrateKbps is { } kbps)
-            {
-                parts.Add($"{kbps.ToString(CultureInfo.InvariantCulture)} kbps");
-            }
-            return string.Join(" ", parts);
+            if (info.BitDepth is { } bits) parts.Add($"{bits.ToString(CultureInfo.InvariantCulture)}-bit");
+            if (info.SampleRateHz is { } hz) parts.Add($"{(hz / 1000.0).ToString("0.##", CultureInfo.InvariantCulture)} kHz");
         }
+        else if (info.BitrateKbps is { } kbps)
+        {
+            parts.Add($"{kbps.ToString(CultureInfo.InvariantCulture)} kbps");
+        }
+        return string.Join(" ", parts);
     }
 
     /// <summary>The quality, then the album it's on, and how many other copies matched.</summary>

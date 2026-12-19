@@ -19,7 +19,7 @@ public static class SubsonicAuth
 
 /// <summary>
 /// Talks to Navidrome through the Subsonic API. Every call is a form POST, so the sign-in token goes in the body
-/// rather than in a URL that proxies and logs might keep. It only reads: no call here changes the server.
+/// rather than in a URL that proxies and logs might keep. Only <see cref="UpdatePlaylistAsync"/> changes the server.
 /// </summary>
 public sealed class NavidromeClient(HttpClient http, NavidromeConnection connection) : INavidromeClient
 {
@@ -43,6 +43,14 @@ public sealed class NavidromeClient(HttpClient http, NavidromeConnection connect
         if (!response.TryGetProperty("playlist", out var playlist))
             throw new NavidromeException($"The server sent no playlist for ID {id}.");
         return new(ReadPlaylist(playlist), [.. Items(playlist, "entry").Select(ReadSong)]);
+    }
+
+    public async Task UpdatePlaylistAsync(string playlistId, IReadOnlyList<string> songIds, CancellationToken cancellationToken = default)
+    {
+        // An empty list would empty the playlist; nothing in this app ever means that.
+        if (songIds.Count == 0) throw new ArgumentException("A playlist update needs at least one song.", nameof(songIds));
+        await CallAsync("createPlaylist", [new("playlistId", playlistId), .. songIds.Select(id => new KeyValuePair<string, string>("songId", id))],
+            cancellationToken);
     }
 
     public async Task<IReadOnlyList<NavidromeSong>> Search3Async(string query, int songCount = 20, CancellationToken cancellationToken = default)
