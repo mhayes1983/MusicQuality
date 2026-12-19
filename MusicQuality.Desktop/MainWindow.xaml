@@ -40,10 +40,11 @@
 
         <!--
             The settings take what they need, but never so much that Scan, the progress bar, the status and some of the
-            results are pushed off the bottom: on a short window they scroll instead. The reserve is that space in DIPs.
+            results are pushed off the bottom: on a short window they scroll instead. The reserve is that space in DIPs:
+            Scan, the progress and a two-line status take about 110, which leaves the results at least 210.
         -->
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False"
-                      MaxHeight="{Binding ActualHeight, ElementName=Root, Converter={StaticResource SpaceLeft}, ConverterParameter=200}">
+                      MaxHeight="{Binding ActualHeight, ElementName=Root, Converter={StaticResource SpaceLeft}, ConverterParameter=320}">
             <StackPanel>
                 <GroupBox IsEnabled="{Binding IsIdle}">
                     <GroupBox.Header>
@@ -110,27 +111,29 @@
                             </Grid>
                             <TextBlock Margin="0,6,0,0" Foreground="OrangeRed" TextWrapping="Wrap" Text="{Binding NavidromeWarning}"
                                        Visibility="{Binding HasNavidromeWarning, Converter={StaticResource Visible}}" />
-                            <DockPanel Margin="0,8,0,0">
-                                <CheckBox DockPanel.Dock="Left" Content="Select all" VerticalAlignment="Top"
+                            <DockPanel Margin="0,8,0,4">
+                                <CheckBox DockPanel.Dock="Left" Content="Select all" Margin="0,0,16,0"
                                           IsChecked="{Binding AllNavidromePlaylistsSelected}" IsEnabled="{Binding NavidromePlaylistsLoaded}" />
-                                <TextBlock DockPanel.Dock="Bottom" Margin="0,4,0,0" Opacity="0.7" Text="{Binding NavidromeSelectionText}" TextWrapping="Wrap" />
-                                <ListBox ItemsSource="{Binding NavidromePlaylists}" Height="120" AutomationProperties.Name="Navidrome playlists to scan">
-                                    <ListBox.ItemContainerStyle>
-                                        <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
-                                            <Setter Property="Padding" Value="8,0" />
-                                            <Setter Property="MinHeight" Value="0" />
-                                        </Style>
-                                    </ListBox.ItemContainerStyle>
-                                    <ListBox.ItemTemplate>
-                                        <DataTemplate DataType="{x:Type local:NavidromePlaylistChoice}">
-                                            <StackPanel Orientation="Horizontal">
-                                                <CheckBox Content="{Binding Name}" IsChecked="{Binding IsSelected}" Margin="0,0,12,0" />
-                                                <TextBlock Text="{Binding Details}" Opacity="0.7" VerticalAlignment="Center" />
-                                            </StackPanel>
-                                        </DataTemplate>
-                                    </ListBox.ItemTemplate>
-                                </ListBox>
+                                <TextBlock VerticalAlignment="Center" Opacity="0.7" Text="{Binding NavidromeSelectionText}" TextWrapping="Wrap" />
                             </DockPanel>
+                            <!-- Compact rows: Fluent's 32px check boxes and list item padding would show only three playlists. -->
+                            <ListBox ItemsSource="{Binding NavidromePlaylists}" Height="220" AutomationProperties.Name="Navidrome playlists to scan">
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                                        <Setter Property="Padding" Value="8,0" />
+                                        <Setter Property="Margin" Value="0" />
+                                        <Setter Property="MinHeight" Value="0" />
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type local:NavidromePlaylistChoice}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <CheckBox Content="{Binding Name}" IsChecked="{Binding IsSelected}" Margin="0,0,12,0" MinHeight="24" Padding="6,0,0,0" />
+                                            <TextBlock Text="{Binding Details}" Opacity="0.7" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
                         </StackPanel>
                     </Grid>
                 </GroupBox>
@@ -168,9 +171,9 @@
                                    Text="CD quality is 16-bit." />
 
                         <WrapPanel Grid.Row="4" Grid.ColumnSpan="3">
-                            <CheckBox Content="Unreadable or damaged files" IsChecked="{Binding IncludeUnreadable}" IsEnabled="{Binding UnreadableApplies}"
+                            <CheckBox Content="Unreadable or damaged files" IsChecked="{Binding IncludeUnreadableShown}" IsEnabled="{Binding UnreadableApplies}"
                                       ToolTip="Not for Navidrome scans, which use what the server reports and open no files" ToolTipService.ShowOnDisabled="True" />
-                            <CheckBox Content="Songs in a playlist but missing from disk" IsChecked="{Binding IncludeMissing}" IsEnabled="{Binding ScanPlaylists}"
+                            <CheckBox Content="Songs in a playlist but missing from disk" IsChecked="{Binding IncludeMissingShown}" IsEnabled="{Binding ScanPlaylists}"
                                       ToolTip="Playlist scans only: listed as &quot;Not found&quot;" />
                         </WrapPanel>
                     </Grid>
@@ -188,7 +191,7 @@
                                 <CheckBox Content="Audio details" IsChecked="{Binding CsvAudioDetails}"
                                           ToolTip="Format, codec, lossless, bitrate, sample rate, bit depth, channels, duration and size" />
                                 <CheckBox Content="Reasons" IsChecked="{Binding CsvReasons}" />
-                                <CheckBox Content="Playlists" IsChecked="{Binding CsvPlaylists}" IsEnabled="{Binding NamesPlaylists}"
+                                <CheckBox Content="Playlists" IsChecked="{Binding CsvPlaylistsShown}" IsEnabled="{Binding NamesPlaylists}"
                                           ToolTip="Which playlists each song is in (playlist and Navidrome scans only)" />
                             </WrapPanel>
                         </WrapPanel>
@@ -230,10 +233,11 @@
             <DataGrid.Columns>
                 <DataGridTextColumn Header="Artist" Binding="{Binding Info.DisplayArtist}" Width="150" />
                 <DataGridTextColumn Header="Song" Binding="{Binding Info.DisplaySong}" Width="180" />
-                <DataGridTextColumn Header="Format" Binding="{Binding Info.Format}" Width="70" />
-                <DataGridTextColumn Header="kbps" Binding="{Binding Info.BitrateKbps}" Width="60" />
-                <DataGridTextColumn Header="Hz" Binding="{Binding Info.SampleRateHz}" Width="70" />
-                <DataGridTextColumn Header="Bits" Binding="{Binding Info.BitDepth}" Width="50" />
+                <!-- Fluent's header padding and sort arrow need about 40px beyond the header text. -->
+                <DataGridTextColumn Header="Format" Binding="{Binding Info.Format}" Width="90" />
+                <DataGridTextColumn Header="kbps" Binding="{Binding Info.BitrateKbps}" Width="70" />
+                <DataGridTextColumn Header="Hz" Binding="{Binding Info.SampleRateHz}" Width="75" />
+                <DataGridTextColumn Header="Bits" Binding="{Binding Info.BitDepth}" Width="70" />
                 <DataGridTextColumn Header="Reasons" Binding="{Binding ReasonText}" Width="200" />
                 <DataGridTextColumn Header="Playlists" Binding="{Binding PlaylistText}" Width="150" />
                 <DataGridTextColumn Header="Full path" Binding="{Binding Info.Path}" Width="*" />

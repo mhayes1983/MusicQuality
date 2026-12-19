@@ -38,6 +38,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ScanFolderMode), nameof(ScanPlaylists), nameof(ScanNavidrome), nameof(UnreadableApplies), nameof(NamesPlaylists), nameof(Problem))]
+    [NotifyPropertyChangedFor(nameof(IncludeUnreadableShown), nameof(IncludeMissingShown), nameof(CsvPlaylistsShown))]
     [NotifyCanExecuteChangedFor(nameof(ScanCommand))]
     private ScanMode scanMode;
 
@@ -74,10 +75,10 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>Playlist and Navidrome scans name the playlists each song is in; a folder scan has none.</summary>
     public bool NamesPlaylists => ScanMode != ScanMode.Folder;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(Problem)), NotifyCanExecuteChangedFor(nameof(ScanCommand))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(Problem), nameof(IncludeMissingShown)), NotifyCanExecuteChangedFor(nameof(ScanCommand))]
     private bool includeMissing;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(Problem)), NotifyCanExecuteChangedFor(nameof(ScanCommand))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(Problem), nameof(CsvPlaylistsShown)), NotifyCanExecuteChangedFor(nameof(ScanCommand))]
     private bool csvPlaylists;
 
     public static IReadOnlyList<int> BitrateChoices { get; } = [96, 128, 160, 192, 224, 256, 320];
@@ -111,8 +112,29 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty]
     private int bitDepth;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(Problem)), NotifyCanExecuteChangedFor(nameof(ScanCommand))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(Problem), nameof(IncludeUnreadableShown)), NotifyCanExecuteChangedFor(nameof(ScanCommand))]
     private bool includeUnreadable;
+
+    // What the check boxes show. A check that doesn't apply to the chosen source is greyed out and shown unticked,
+    // while the saved choice underneath is kept for the sources it does apply to.
+
+    public bool IncludeUnreadableShown
+    {
+        get => UnreadableApplies && IncludeUnreadable;
+        set { if (UnreadableApplies) IncludeUnreadable = value; }
+    }
+
+    public bool IncludeMissingShown
+    {
+        get => ScanPlaylists && IncludeMissing;
+        set { if (ScanPlaylists) IncludeMissing = value; }
+    }
+
+    public bool CsvPlaylistsShown
+    {
+        get => NamesPlaylists && CsvPlaylists;
+        set { if (NamesPlaylists) CsvPlaylists = value; }
+    }
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(Problem)), NotifyCanExecuteChangedFor(nameof(ScanCommand))]
     private bool writeCsv;

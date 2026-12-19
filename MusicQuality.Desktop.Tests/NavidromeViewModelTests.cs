@@ -96,6 +96,35 @@ public sealed class NavidromeViewModelTests : IDisposable
     }
 
     [Fact]
+    public void ChecksThatDontApplyShowUntickedButKeepTheirChoice()
+    {
+        var vm = Model();
+        vm.IncludeUnreadable = vm.IncludeMissing = vm.CsvPlaylists = true;
+        var changed = new List<string?>();
+        vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        Assert.False(vm.IncludeUnreadableShown);
+        Assert.False(vm.IncludeMissingShown);
+        Assert.True(vm.CsvPlaylistsShown);
+        vm.IncludeUnreadableShown = false; // a greyed-out box can't change the saved choice
+        Assert.True(vm.IncludeUnreadable);
+
+        vm.ScanPlaylists = true;
+        Assert.Contains(nameof(MainViewModel.IncludeUnreadableShown), changed);
+        Assert.True(vm.IncludeUnreadableShown);
+        Assert.True(vm.IncludeMissingShown);
+
+        vm.ScanFolderMode = true;
+        Assert.True(vm.IncludeUnreadableShown);
+        Assert.False(vm.IncludeMissingShown);
+        Assert.False(vm.CsvPlaylistsShown);
+        Assert.True(vm.CsvPlaylists);
+
+        vm.IncludeUnreadableShown = false;
+        Assert.False(vm.IncludeUnreadable);
+    }
+
+    [Fact]
     public async Task UnreadableAloneIsNoCheckForNavidrome()
     {
         var vm = Model();
