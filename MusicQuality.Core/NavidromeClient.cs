@@ -147,7 +147,10 @@ public sealed class NavidromeClient(HttpClient http, NavidromeConnection connect
         BitDepth: Number(s, "bitDepth"),
         ChannelCount: Number(s, "channelCount"),
         Duration: Number(s, "duration"),
-        Size: LongNumber(s, "size"));
+        Size: LongNumber(s, "size"),
+        Artists: s.TryGetProperty("artists", out var artists) && artists.ValueKind == JsonValueKind.Array
+            ? [.. artists.EnumerateArray().Where(a => a.ValueKind == JsonValueKind.Object).Select(a => Text(a, "name")).OfType<string>()]
+            : null);
 
     /// <summary>A string, or a number written as one (some servers send IDs as numbers).</summary>
     private static string? Text(JsonElement e, string name) =>

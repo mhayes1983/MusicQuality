@@ -25,6 +25,8 @@ public static class CsvReportWriter
         new(CsvColumns.AudioDetails, "Size (MB)", r => (r.Info.SizeBytes / 1048576.0).ToString("0.00", CultureInfo.InvariantCulture)),
         new(CsvColumns.Reasons, "Reasons", r => r.ReasonText),
         new(CsvColumns.Playlists, "Playlists", r => r.PlaylistText),
+        new(CsvColumns.BetterCopy, "Better Copy", r => r.BetterCopyText),
+        new(CsvColumns.BetterCopy, "Better Copy Path", r => r.BetterCopy?.Info.Path ?? ""),
     ];
 
     public static void Write(TextWriter writer, IEnumerable<ScanResult> results, CsvColumns columns)

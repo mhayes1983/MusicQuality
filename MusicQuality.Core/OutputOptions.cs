@@ -18,8 +18,13 @@ public enum CsvColumns
     All = Artist | Song | Album | FullPath | AudioDetails | Reasons,
     /// <summary>The playlists a file came from; only playlist scans fill it.</summary>
     Playlists = 64,
-    /// <summary>What a new install starts with: every column.</summary>
-    Default = All | Playlists,
+    /// <summary>A better copy already in the Navidrome library: its quality and album, and its path. Only Navidrome scans fill it.</summary>
+    BetterCopy = 128,
+    /// <summary>
+    /// What a new install starts with: every column. A choice saved as "Default" (every column at the time) gains new
+    /// columns as they're added, which is what it meant.
+    /// </summary>
+    Default = All | Playlists | BetterCopy,
 }
 
 public enum M3uEntryStyle

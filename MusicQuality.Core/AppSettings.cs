@@ -21,6 +21,8 @@ public sealed record NavidromeSettings
     /// <summary>The server's IDs for the playlists to scan. A list, so records compare it by reference.</summary>
     public IReadOnlyList<string> PlaylistIds { get; init; } = [];
     public bool RememberPassword { get; init; } = true;
+    /// <summary>Looks in the library for a better copy of each flagged song.</summary>
+    public bool FindBetterCopies { get; init; } = true;
     /// <summary>The password encrypted with DPAPI for the current Windows user (<see cref="PasswordProtector"/>); null when not remembered.</summary>
     public string? ProtectedPassword { get; init; }
 }

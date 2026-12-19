@@ -205,5 +205,6 @@ internal static class MainViewModelTestExtensions
         vm.CsvAudioDetails = columns.HasFlag(CsvColumns.AudioDetails);
         vm.CsvReasons = columns.HasFlag(CsvColumns.Reasons);
         vm.CsvPlaylists = columns.HasFlag(CsvColumns.Playlists);
+        vm.CsvBetterCopy = columns.HasFlag(CsvColumns.BetterCopy);
     }
 }

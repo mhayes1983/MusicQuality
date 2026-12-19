@@ -26,6 +26,7 @@ public sealed record NavidromePlaylistDetail(NavidromePlaylist Playlist, IReadOn
 /// <param name="Suffix">The file extension without the dot.</param>
 /// <param name="Duration">Length in seconds.</param>
 /// <param name="Size">Size in bytes.</param>
+/// <param name="Artists">The song's artists one by one (OpenSubsonic <c>artists</c>), main artist first; null when the server doesn't list them.</param>
 public sealed record NavidromeSong(
     string Id,
     string? Title = null,
@@ -39,7 +40,8 @@ public sealed record NavidromeSong(
     int? BitDepth = null,
     int? ChannelCount = null,
     int? Duration = null,
-    long? Size = null)
+    long? Size = null,
+    IReadOnlyList<string>? Artists = null)
 {
     /// <summary>Above this, an .m4a or .wma is taken to be ALAC or WMA Lossless; lossy AAC and WMA stay at or below 320 kbps.</summary>
     private const int LosslessContainerKbps = 400;
