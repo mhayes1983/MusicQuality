@@ -38,7 +38,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ScanFolderMode), nameof(ScanPlaylists), nameof(ScanNavidrome), nameof(UnreadableApplies), nameof(NamesPlaylists), nameof(Problem))]
-    [NotifyPropertyChangedFor(nameof(IncludeUnreadableShown), nameof(IncludeMissingShown), nameof(CsvPlaylistsShown))]
+    [NotifyPropertyChangedFor(nameof(IncludeUnreadableShown), nameof(IncludeMissingShown), nameof(CsvPlaylistsShown), nameof(CsvBetterCopyShown), nameof(BetterCopiesApply))]
     [NotifyCanExecuteChangedFor(nameof(ScanCommand))]
     private ScanMode scanMode;
 
@@ -80,6 +80,9 @@ public sealed partial class MainViewModel : ObservableObject
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(Problem), nameof(CsvPlaylistsShown)), NotifyCanExecuteChangedFor(nameof(ScanCommand))]
     private bool csvPlaylists;
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(Problem), nameof(CsvBetterCopyShown)), NotifyCanExecuteChangedFor(nameof(ScanCommand))]
+    private bool csvBetterCopy;
 
     public static IReadOnlyList<int> BitrateChoices { get; } = [96, 128, 160, 192, 224, 256, 320];
     public static IReadOnlyList<int> SampleRateChoices { get; } = [22050, 32000, 44100, 48000, 96000];
@@ -135,6 +138,20 @@ public sealed partial class MainViewModel : ObservableObject
         get => NamesPlaylists && CsvPlaylists;
         set { if (NamesPlaylists) CsvPlaylists = value; }
     }
+
+    public bool CsvBetterCopyShown
+    {
+        get => BetterCopiesApply && CsvBetterCopy;
+        set { if (BetterCopiesApply) CsvBetterCopy = value; }
+    }
+
+    /// <summary>Looks in the Navidrome library for a better copy of each flagged song.</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(BetterCopiesApply), nameof(CsvBetterCopyShown), nameof(Problem))]
+    [NotifyCanExecuteChangedFor(nameof(ScanCommand))]
+    private bool findBetterCopies = true;
+
+    /// <summary>Only a Navidrome scan that looks for better copies can fill the Better copy column.</summary>
+    public bool BetterCopiesApply => ScanNavidrome && FindBetterCopies;
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(Problem)), NotifyCanExecuteChangedFor(nameof(ScanCommand))]
     private bool writeCsv;
@@ -196,10 +213,22 @@ public sealed partial class MainViewModel : ObservableObject
     private CsvColumns CsvColumns =>
         (CsvArtist ? CsvColumns.Artist : 0) | (CsvSong ? CsvColumns.Song : 0) | (CsvAlbum ? CsvColumns.Album : 0) |
         (CsvFullPath ? CsvColumns.FullPath : 0) | (CsvAudioDetails ? CsvColumns.AudioDetails : 0) | (CsvReasons ? CsvColumns.Reasons : 0) |
-        (CsvPlaylists ? CsvColumns.Playlists : 0);
+        (CsvPlaylists ? CsvColumns.Playlists : 0) | (CsvBetterCopy ? CsvColumns.BetterCopy : 0);
 
-    /// <summary>The columns a scan in the current mode writes: a folder scan has no playlists to name.</summary>
-    private CsvColumns ColumnsToWrite => NamesPlaylists ? CsvColumns : CsvColumns & ~CsvColumns.Playlists;
+    /// <summary>
+    /// The columns a scan in the current mode writes: a folder scan has no playlists to name, and only a Navidrome
+    /// scan looking for better copies has any to show.
+    /// </summary>
+    private CsvColumns ColumnsToWrite
+    {
+        get
+        {
+            var columns = CsvColumns;
+            if (!NamesPlaylists) columns &= ~CsvColumns.Playlists;
+            if (!BetterCopiesApply) columns &= ~CsvColumns.BetterCopy;
+            return columns;
+        }
+    }
 
     /// <summary>Why Scan is unavailable, or null when it's ready.</summary>
     public string? Problem
@@ -243,6 +272,7 @@ public sealed partial class MainViewModel : ObservableObject
             Username = NavidromeUsername.Trim(),
             PlaylistIds = [.. SelectedNavidromeIds],
             RememberPassword = RememberPassword,
+            FindBetterCopies = FindBetterCopies,
             ProtectedPassword = RememberPassword ? ProtectPassword(NavidromePassword) : null,
         },
         Playlists = [.. Playlists],
@@ -278,6 +308,7 @@ public sealed partial class MainViewModel : ObservableObject
         NavidromeUrl = s.Navidrome.ServerUrl;
         NavidromeUsername = s.Navidrome.Username;
         RememberPassword = s.Navidrome.RememberPassword;
+        FindBetterCopies = s.Navidrome.FindBetterCopies;
         NavidromePassword = s.Navidrome.RememberPassword ? PasswordProtector.Unprotect(s.Navidrome.ProtectedPassword) ?? "" : "";
         savedPlaylistIds = s.Navidrome.PlaylistIds;
         AddPlaylistPaths(s.Playlists);
@@ -303,6 +334,7 @@ public sealed partial class MainViewModel : ObservableObject
         CsvAudioDetails = columns.HasFlag(CsvColumns.AudioDetails);
         CsvReasons = columns.HasFlag(CsvColumns.Reasons);
         CsvPlaylists = columns.HasFlag(CsvColumns.Playlists);
+        CsvBetterCopy = columns.HasFlag(CsvColumns.BetterCopy);
         M3uFullPath = s.Output.M3uStyle == M3uEntryStyle.FullPath;
     }
 
@@ -580,7 +612,8 @@ public sealed partial class MainViewModel : ObservableObject
                 Status = settings.ScanMode switch
                 {
                     ScanMode.Navidrome => p.ListingDone
-                        ? $"Checked {p.Scanned:N0} of {p.Found:N0} songs · {p.Flagged:N0} flagged · {p.Missing:N0} the server can't find"
+                        ? $"Checked {p.Scanned:N0} of {p.Found:N0} songs" + (settings.Navidrome.FindBetterCopies ? ", looking for better copies" : "") +
+                          $" · {p.Flagged:N0} flagged · {p.Missing:N0} the server can't find"
                         : $"Reading Navidrome playlists… {p.Found:N0} songs so far",
                     ScanMode.Playlists => p.ListingDone
                         ? $"Scanned {p.Scanned:N0} of {p.Found:N0} · {p.Flagged:N0} flagged · {p.Unreadable:N0} unreadable · {p.Missing:N0} not found"
@@ -595,7 +628,8 @@ public sealed partial class MainViewModel : ObservableObject
             var summary = settings.ScanMode switch
             {
                 ScanMode.Navidrome => await scanner.ScanNavidromeAsync(
-                    CreateNavidromeClient(Connection()), settings.Navidrome.PlaylistIds, settings.ToCriteria(), progress, cancellationToken),
+                    CreateNavidromeClient(Connection()), settings.Navidrome.PlaylistIds, settings.ToCriteria(),
+                    settings.Navidrome.FindBetterCopies, progress, cancellationToken),
                 ScanMode.Playlists => await scanner.ScanPlaylistsAsync(settings.Playlists, settings.ToCriteria(), progress, cancellationToken),
                 _ => await scanner.ScanAsync(settings.ScanFolder, settings.ToCriteria(), progress, cancellationToken),
             };
@@ -613,7 +647,7 @@ public sealed partial class MainViewModel : ObservableObject
             Status = settings.ScanMode switch
             {
                 ScanMode.Navidrome =>
-                    $"{what} {summary.Scanned:N0} songs checked in {elapsed} · {summary.Flagged.Count:N0} flagged{ServerMissingText(summary)}. {saved}{skipped}",
+                    $"{what} {summary.Scanned:N0} songs checked in {elapsed} · {summary.Flagged.Count:N0} flagged{BetterCopyText(summary, settings)}{ServerMissingText(summary)}. {saved}{skipped}",
                 ScanMode.Playlists =>
                     $"{what} {summary.Scanned:N0} files scanned in {elapsed} · {summary.Flagged.Count:N0} flagged · " +
                     $"{summary.Unreadable:N0} unreadable · {summary.Missing:N0} not found on disk. {saved}{skipped}",
@@ -640,6 +674,16 @@ public sealed partial class MainViewModel : ObservableObject
         1 => $" Couldn't open 1 folder, so it was skipped: {skipped[0]}",
         _ => $" Couldn't open {skipped.Count:N0} folders, so they were skipped, including {skipped[0]}",
     };
+
+    /// <summary>How many flagged songs have a better copy in the library, and how many searches failed.</summary>
+    private static string BetterCopyText(ScanSummary summary, AppSettings settings)
+    {
+        if (!settings.Navidrome.FindBetterCopies || summary.Flagged.Count == 0) return "";
+        var failed = summary.BetterCopySearchFailures > 0
+            ? $" ({summary.BetterCopySearchFailures:N0} search{(summary.BetterCopySearchFailures == 1 ? "" : "es")} failed)"
+            : "";
+        return $" · {summary.BetterCopies:N0} with a better copy on the server{failed}";
+    }
 
     /// <summary>
     /// Counts the songs Navidrome's playlists hold but the server can't find a file for. It leaves them out of what it

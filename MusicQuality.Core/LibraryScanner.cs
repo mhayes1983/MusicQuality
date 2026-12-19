@@ -16,6 +16,7 @@ public sealed class LibraryScanner(IAudioProbe probe, int maxParallelism = 4)
 
         /// <summary>The song's and its playlists' Navidrome IDs, for a Navidrome scan.</summary>
         public string? SongId { get; init; }
+        public NavidromeSong? Song { get; init; }
         public List<NavidromePlaylistRef>? PlaylistRefs { get; init; }
     }
 
@@ -25,7 +26,7 @@ public sealed class LibraryScanner(IAudioProbe probe, int maxParallelism = 4)
         private readonly Stopwatch clock = Stopwatch.StartNew();
         private readonly object reportLock = new();
         private TimeSpan lastReport;
-        public int Found, Scanned, Flagged, Unreadable, Missing;
+        public int Found, Scanned, Flagged, Unreadable, Missing, BetterCopies, SearchFailures;
         public bool ListingDone;
 
         public TimeSpan Elapsed => clock.Elapsed;
@@ -154,14 +155,21 @@ public sealed class LibraryScanner(IAudioProbe probe, int maxParallelism = 4)
     /// leaves out songs whose file it can't find, so a playlist's missing songs are counted (its song count less the
     /// songs returned) but can't be listed. A playlist that fails to load is skipped and named; a failure to list the
     /// playlists at all (a wrong address or password) fails the scan.
+    /// With <paramref name="findBetterCopies"/>, each flagged song is also looked up in the library
+    /// (<see cref="UpgradeMatcher"/>), and the best copy that passes the same checks goes into
+    /// <see cref="ScanResult.BetterCopy"/>. A search that fails leaves that song without one and is counted in
+    /// <see cref="ScanSummary.BetterCopySearchFailures"/>; it never stops the scan.
     /// </summary>
     public async Task<ScanSummary> ScanNavidromeAsync(
         INavidromeClient client,
         IReadOnlyList<string> playlistIds,
         QualityCriteria criteria,
+        bool findBetterCopies = false,
         IProgress<ScanProgress>? progress = null,
         CancellationToken cancellationToken = default)
     {
+        var navidromeCriteria = criteria with { IncludeUnreadable = false, IncludeMissing = false };
+        var matcher = findBetterCopies ? new UpgradeMatcher(client, navidromeCriteria) : null;
         var skippedPlaylists = new List<string>();
         var shortfalls = new List<PlaylistShortfall>();
         var summary = await RunAsync(async tally =>
@@ -207,7 +215,7 @@ public sealed class LibraryScanner(IAudioProbe probe, int maxParallelism = 4)
                         }
                         continue;
                     }
-                    item = new Item(info.Path, [name], Exists: true) { Known = info, SongId = song.Id, PlaylistRefs = [playlistRef] };
+                    item = new Item(info.Path, [name], Exists: true) { Known = info, SongId = song.Id, Song = song, PlaylistRefs = [playlistRef] };
                     bySong.Add(key, item);
                     order.Add(item);
                     Interlocked.Increment(ref tally.Found);
@@ -215,7 +223,7 @@ public sealed class LibraryScanner(IAudioProbe probe, int maxParallelism = 4)
                 tally.Report(false);
             }
             return order;
-        }, criteria with { IncludeUnreadable = false, IncludeMissing = false }, progress, cancellationToken);
+        }, navidromeCriteria, progress, cancellationToken, matcher is null ? null : (item, ct) => matcher.FindAsync(item.Song!, ct));
 
         return summary with { SkippedPlaylists = [.. skippedPlaylists], MissingByPlaylist = [.. shortfalls] };
     }
@@ -246,17 +254,37 @@ public sealed class LibraryScanner(IAudioProbe probe, int maxParallelism = 4)
         Func<Tally, Task<List<Item>>> list,
         QualityCriteria criteria,
         IProgress<ScanProgress>? progress,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Func<Item, CancellationToken, Task<BetterCopy?>>? findBetterCopy = null)
     {
         var tally = new Tally(progress);
         var results = new ConcurrentBag<ScanResult>();
 
-        void Check(AudioInfo info, Item item)
+        async ValueTask Check(AudioInfo info, Item item)
         {
             var reasons = QualityEvaluator.Evaluate(info, criteria);
             if (reasons.Count == 0) return;
             var source = item.SongId is { } songId ? new NavidromeSource(songId, [.. item.PlaylistRefs ?? []]) : null;
-            results.Add(new ScanResult(info, reasons, item.Playlists, source));
+
+            BetterCopy? better = null;
+            if (findBetterCopy is not null && item.Song is not null)
+            {
+                try
+                {
+                    better = await findBetterCopy(item, cancellationToken);
+                    if (better is not null) Interlocked.Increment(ref tally.BetterCopies);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    // Cancelled mid-search: still list the song, so the partial report has it.
+                }
+                catch (Exception)
+                {
+                    Interlocked.Increment(ref tally.SearchFailures);
+                }
+            }
+
+            results.Add(new ScanResult(info, reasons, item.Playlists, source, better));
             Interlocked.Increment(ref tally.Flagged);
         }
 
@@ -265,7 +293,7 @@ public sealed class LibraryScanner(IAudioProbe probe, int maxParallelism = 4)
         {
             var items = await Task.Run(() => list(tally), cancellationToken);
             foreach (var item in items.Where(i => !i.Exists))
-                Check(AudioInfo.NotFound(item.Path), item);
+                await Check(AudioInfo.NotFound(item.Path), item);
             Volatile.Write(ref tally.ListingDone, true);
             tally.Report(true);
 
@@ -273,17 +301,16 @@ public sealed class LibraryScanner(IAudioProbe probe, int maxParallelism = 4)
             {
                 MaxDegreeOfParallelism = Math.Max(1, maxParallelism),
                 CancellationToken = cancellationToken,
-            }, (item, _) =>
+            }, async (item, _) =>
             {
                 AudioInfo info;
                 try { info = item.Known ?? probe.Probe(item.Path); }
                 catch (Exception ex) { info = AudioInfo.Unreadable(item.Path, ex.Message); }
 
                 if (!info.IsReadable) Interlocked.Increment(ref tally.Unreadable);
-                Check(info, item);
+                await Check(info, item);
                 Interlocked.Increment(ref tally.Scanned);
                 tally.Report(false);
-                return ValueTask.CompletedTask;
             });
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -293,7 +320,11 @@ public sealed class LibraryScanner(IAudioProbe probe, int maxParallelism = 4)
         tally.Report(true);
 
         var sorted = results.OrderBy(r => r.Info.Path, StringComparer.OrdinalIgnoreCase).ToList();
-        return new ScanSummary(sorted, tally.Scanned, tally.Unreadable, cancelled, tally.Elapsed, [], tally.Missing);
+        return new ScanSummary(sorted, tally.Scanned, tally.Unreadable, cancelled, tally.Elapsed, [], tally.Missing)
+        {
+            BetterCopies = tally.BetterCopies,
+            BetterCopySearchFailures = tally.SearchFailures,
+        };
     }
 
     private static readonly EnumerationOptions OneLevel = new()

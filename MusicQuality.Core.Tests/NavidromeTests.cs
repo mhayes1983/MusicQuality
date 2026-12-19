@@ -38,8 +38,19 @@ internal sealed class FakeNavidromeClient : INavidromeClient
             : Task.FromResult(new NavidromePlaylistDetail(data.Playlist, data.Entries));
     }
 
-    public Task<IReadOnlyList<NavidromeSong>> Search3Async(string query, int songCount = 20, CancellationToken cancellationToken = default) =>
-        Task.FromResult<IReadOnlyList<NavidromeSong>>([]);
+    /// <summary>Every song search3 can find. The fake returns them all: narrowing them down is the matcher's job.</summary>
+    public List<NavidromeSong> Library { get; } = [];
+    public List<string> Searches { get; } = [];
+    /// <summary>Queries containing this text fail.</summary>
+    public string? FailSearchesFor { get; set; }
+
+    public Task<IReadOnlyList<NavidromeSong>> Search3Async(string query, int songCount = 20, CancellationToken cancellationToken = default)
+    {
+        lock (Searches) Searches.Add(query);
+        return FailSearchesFor is not null && query.Contains(FailSearchesFor, StringComparison.Ordinal)
+            ? Task.FromException<IReadOnlyList<NavidromeSong>>(new HttpRequestException("Connection reset"))
+            : Task.FromResult<IReadOnlyList<NavidromeSong>>([.. Library.Take(songCount)]);
+    }
 }
 
 public class NavidromeSongMappingTests
@@ -210,7 +221,7 @@ public class NavidromeScanTests
         var client = new FakeNavidromeClient().Add("p1", "Rock", 3, Mp3("a", 128), Mp3("b", 320));
         var reports = new List<ScanProgress>();
 
-        await Scanner().ScanNavidromeAsync(client, ["p1"], new() { MinBitrateKbps = 256 }, new SyncProgress(reports.Add));
+        await Scanner().ScanNavidromeAsync(client, ["p1"], new() { MinBitrateKbps = 256 }, progress: new SyncProgress(reports.Add));
 
         var last = reports[^1];
         Assert.Equal((2, 2, 1, 1, true), (last.Found, last.Scanned, last.Flagged, last.Missing, last.ListingDone));
@@ -354,6 +365,23 @@ public class NavidromeClientTests
         (client, _) = Client("""{"subsonic-response":{"status":"ok","searchResult3":{"song":{"id":42,"title":"One","suffix":"flac"}}}}""");
         var song = Assert.Single(await client.Search3Async("One"));
         Assert.Equal("42", song.Id);
+    }
+
+    [Fact]
+    public async Task SearchSendsItsCountsAndReadsTheArtistList()
+    {
+        var (client, handler) = Client("""
+            {"subsonic-response":{"status":"ok","searchResult3":{"song":[
+              {"id":"s1","title":"Song","artist":"A • B","artists":[{"id":"x","name":"A"},{"id":"y","name":"B"}],"suffix":"flac"}
+            ]}}}
+            """);
+
+        var song = Assert.Single(await client.Search3Async("Song A", 100));
+
+        Assert.Contains("query=Song+A", handler.Requests[0].Body);
+        Assert.Contains("songCount=100", handler.Requests[0].Body);
+        Assert.Contains("albumCount=0", handler.Requests[0].Body);
+        Assert.Equal(["A", "B"], song.Artists!);
     }
 
     [Fact]

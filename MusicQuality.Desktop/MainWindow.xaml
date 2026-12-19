@@ -114,6 +114,9 @@
                             <DockPanel Margin="0,8,0,4">
                                 <CheckBox DockPanel.Dock="Left" Content="Select all" Margin="0,0,16,0"
                                           IsChecked="{Binding AllNavidromePlaylistsSelected}" IsEnabled="{Binding NavidromePlaylistsLoaded}" />
+                                <CheckBox DockPanel.Dock="Right" Content="Look for better copies in the library" Margin="16,0,0,0"
+                                          IsChecked="{Binding FindBetterCopies}"
+                                          ToolTip="For each flagged song, find a copy with the same title and artist, about the same length, that passes the checks" />
                                 <TextBlock VerticalAlignment="Center" Opacity="0.7" Text="{Binding NavidromeSelectionText}" TextWrapping="Wrap" />
                             </DockPanel>
                             <!-- Compact rows: Fluent's 32px check boxes and list item padding would show only three playlists. -->
@@ -193,6 +196,8 @@
                                 <CheckBox Content="Reasons" IsChecked="{Binding CsvReasons}" />
                                 <CheckBox Content="Playlists" IsChecked="{Binding CsvPlaylistsShown}" IsEnabled="{Binding NamesPlaylists}"
                                           ToolTip="Which playlists each song is in (playlist and Navidrome scans only)" />
+                                <CheckBox Content="Better copy" IsChecked="{Binding CsvBetterCopyShown}" IsEnabled="{Binding BetterCopiesApply}"
+                                          ToolTip="The best copy already in the Navidrome library, and its path (Navidrome scans that look for better copies)" />
                             </WrapPanel>
                         </WrapPanel>
                         <WrapPanel Margin="0,6,0,0">
@@ -229,7 +234,12 @@
 
         <DataGrid Grid.Row="3" ItemsSource="{Binding Results}" AutoGenerateColumns="False" IsReadOnly="True"
                   HeadersVisibility="Column" EnableRowVirtualization="True" EnableColumnVirtualization="True"
+                  HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
                   AutomationProperties.Name="Flagged files">
+            <!--
+                Every column has a fixed width (drag a header edge to change it), so a narrow window scrolls sideways.
+                A star-sized column would instead squeeze the others until their headers are cut off.
+            -->
             <DataGrid.Columns>
                 <DataGridTextColumn Header="Artist" Binding="{Binding Info.DisplayArtist}" Width="150" />
                 <DataGridTextColumn Header="Song" Binding="{Binding Info.DisplaySong}" Width="180" />
@@ -240,7 +250,8 @@
                 <DataGridTextColumn Header="Bits" Binding="{Binding Info.BitDepth}" Width="70" />
                 <DataGridTextColumn Header="Reasons" Binding="{Binding ReasonText}" Width="200" />
                 <DataGridTextColumn Header="Playlists" Binding="{Binding PlaylistText}" Width="150" />
-                <DataGridTextColumn Header="Full path" Binding="{Binding Info.Path}" Width="*" />
+                <DataGridTextColumn Header="Better copy" Binding="{Binding BetterCopyText}" Width="300" />
+                <DataGridTextColumn Header="Full path" Binding="{Binding Info.Path}" Width="600" />
             </DataGrid.Columns>
         </DataGrid>
     </Grid>

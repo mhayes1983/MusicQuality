@@ -38,8 +38,14 @@ public sealed class NavidromeViewModelTests : IDisposable
             return Task.FromResult(new NavidromePlaylistDetail(playlist, songs));
         }
 
-        public Task<IReadOnlyList<NavidromeSong>> Search3Async(string query, int songCount = 20, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<NavidromeSong>>([]);
+        public List<NavidromeSong> Library { get; } = [];
+        public int Searches;
+
+        public Task<IReadOnlyList<NavidromeSong>> Search3Async(string query, int songCount = 20, CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref Searches);
+            return Task.FromResult<IReadOnlyList<NavidromeSong>>([.. Library]);
+        }
     }
 
     private static NavidromeSong Mp3(string id, int kbps) =>
@@ -189,8 +195,9 @@ public sealed class NavidromeViewModelTests : IDisposable
         SignIn(vm);
         await vm.LoadNavidromePlaylistsCommand.ExecuteAsync(null);
         vm.AllNavidromePlaylistsSelected = true;
+        vm.FindBetterCopies = false;
         vm.WriteCsv = true;
-        vm.TickCsvColumns(CsvColumns.FullPath | CsvColumns.Reasons | CsvColumns.Playlists);
+        vm.TickCsvColumns(CsvColumns.FullPath | CsvColumns.Reasons | CsvColumns.Playlists | CsvColumns.BetterCopy);
 
         await vm.ScanCommand.ExecuteAsync(null);
 
@@ -200,8 +207,56 @@ public sealed class NavidromeViewModelTests : IDisposable
         Assert.StartsWith("Done: 2 songs checked in ", vm.Status);
         Assert.Contains("· 1 flagged · 2 songs the server can't find (Rock 2).", vm.Status);
         Assert.DoesNotContain("unreadable", vm.Status);
+        Assert.Equal(0, server.Searches);
         var csv = Directory.GetFiles(Path.Combine(root, "out"), "*.csv").Single();
+        // No better-copy search, so no Better Copy columns.
         Assert.Equal(["Full Path,Reasons,Playlists", "/music/low.mp3,128 kbps < 256 kbps,Mix; Rock"], File.ReadAllLines(csv));
+    }
+
+    [Fact]
+    public async Task ScanFindsBetterCopiesInTheLibrary()
+    {
+        var vm = Model();
+        server.Library.Add(new("low-flac", Title: "low", Artist: "Artist", Album: "Deluxe", Path: "/music/low.flac", Suffix: "flac",
+            BitRate: 900, SamplingRate: 44100, BitDepth: 16));
+        SignIn(vm);
+        await vm.LoadNavidromePlaylistsCommand.ExecuteAsync(null);
+        vm.AllNavidromePlaylistsSelected = true;
+        vm.WriteCsv = true;
+        vm.TickCsvColumns(CsvColumns.FullPath | CsvColumns.BetterCopy);
+
+        Assert.True(vm.FindBetterCopies); // on by default
+        await vm.ScanCommand.ExecuteAsync(null);
+
+        var row = Assert.Single(vm.Results);
+        Assert.Equal("low-flac", row.BetterCopy!.SongId);
+        Assert.Equal("FLAC 16-bit 44.1 kHz · Deluxe", row.BetterCopyText);
+        Assert.Contains("· 1 flagged · 1 with a better copy on the server · 2 songs", vm.Status);
+        var csv = Directory.GetFiles(Path.Combine(root, "out"), "*.csv").Single();
+        Assert.Equal(["Full Path,Better Copy,Better Copy Path", "/music/low.mp3,FLAC 16-bit 44.1 kHz · Deluxe,/music/low.flac"],
+            File.ReadAllLines(csv));
+    }
+
+    [Fact]
+    public void BetterCopyColumnAppliesOnlyToNavidromeScansThatLook()
+    {
+        var vm = Model();
+        vm.CsvBetterCopy = true;
+        Assert.True(vm.CsvBetterCopyShown);
+
+        vm.FindBetterCopies = false;
+        Assert.False(vm.BetterCopiesApply);
+        Assert.False(vm.CsvBetterCopyShown);
+        Assert.True(vm.CsvBetterCopy);
+
+        vm.FindBetterCopies = true;
+        vm.ScanFolderMode = true;
+        Assert.False(vm.CsvBetterCopyShown);
+
+        vm.ScanFolder = root;
+        vm.WriteCsv = true;
+        vm.TickCsvColumns(CsvColumns.BetterCopy);
+        Assert.Equal("Choose at least one CSV column.", vm.Problem);
     }
 
     [Fact]
