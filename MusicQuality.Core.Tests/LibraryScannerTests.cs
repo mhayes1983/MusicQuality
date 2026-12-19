@@ -160,6 +160,94 @@ public class LibraryScannerTests
         }
     }
 
+    /// <summary>A library at <c>Music</c> with playlists in <c>Music\PlayLists</c> naming songs by server paths, as a music server writes them.</summary>
+    private static string WritePlaylist(TempFolder folder, string name, params string[] entries) =>
+        folder.File(@"Music\PlayLists\" + name, "#EXTM3U\n" + string.Join("\n", entries) + "\n");
+
+    [Fact]
+    public async Task PlaylistSongsAreCheckedOnceAndNameEveryPlaylist()
+    {
+        using var folder = new TempFolder();
+        var low = folder.File(@"Music\A\low.mp3");
+        folder.File(@"Music\A\high.mp3");
+        folder.File(@"Music\A\unlisted.mp3");
+        var rock = WritePlaylist(folder, "Rock.m3u", "/music/A/low.mp3", "/music/A/high.mp3", "/music/A/low.mp3");
+        var mix = WritePlaylist(folder, "Mix.m3u8", "/music/A/low.mp3", "/music/A/cover.jpg");
+        var probe = new FakeProbe(ByName);
+
+        var summary = await new LibraryScanner(probe).ScanPlaylistsAsync([rock, mix], new() { MinBitrateKbps = 256 });
+
+        Assert.Equal(2, probe.Calls);
+        Assert.Equal(2, summary.Scanned);
+        var result = Assert.Single(summary.Flagged);
+        Assert.Equal(low, result.Info.Path);
+        Assert.Equal(["Rock", "Mix"], result.Playlists);
+        Assert.Equal(0, summary.Missing);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task MissingSongsAreCountedAndListedOnlyWhenAsked(bool includeMissing)
+    {
+        using var folder = new TempFolder();
+        folder.File(@"Music\A\high.mp3");
+        var playlist = WritePlaylist(folder, "Rock.m3u", "/music/A/high.mp3", "/music/A/gone.mp3");
+        var probe = new FakeProbe(ByName);
+
+        var summary = await new LibraryScanner(probe).ScanPlaylistsAsync(
+            [playlist], new() { MinBitrateKbps = 256, IncludeUnreadable = true, IncludeMissing = includeMissing });
+
+        Assert.Equal(1, probe.Calls);
+        Assert.Equal(1, summary.Missing);
+        Assert.Equal(0, summary.Unreadable);
+        if (includeMissing)
+        {
+            var result = Assert.Single(summary.Flagged);
+            Assert.Equal(Path.Combine(folder.Path, @"Music\A\gone.mp3"), result.Info.Path);
+            Assert.Equal(["Not found"], result.Reasons);
+        }
+        else
+        {
+            Assert.Empty(summary.Flagged);
+        }
+    }
+
+    [Fact]
+    public async Task PlaylistThatCantBeReadIsSkippedAndNamed()
+    {
+        using var folder = new TempFolder();
+        folder.File(@"Music\A\low.mp3");
+        var good = WritePlaylist(folder, "Good.m3u", "/music/A/low.mp3");
+        var gone = Path.Combine(folder.Path, @"Music\PlayLists\Gone.m3u");
+
+        var summary = await new LibraryScanner(new FakeProbe(ByName)).ScanPlaylistsAsync([gone, good], new() { MinBitrateKbps = 256 });
+
+        Assert.Single(summary.Flagged);
+        Assert.Equal([gone], summary.SkippedPlaylists);
+    }
+
+    [Fact]
+    public async Task CancellingAPlaylistScanReturnsWhatWasFoundSoFar()
+    {
+        using var folder = new TempFolder();
+        var entries = Enumerable.Range(0, 50).Select(i => $"/music/A/low{i}.mp3").ToArray();
+        foreach (var entry in entries) folder.File(@"Music\A\" + Path.GetFileName(entry));
+        var playlist = WritePlaylist(folder, "Big.m3u", entries);
+        using var cts = new CancellationTokenSource();
+        var probe = new FakeProbe(path =>
+        {
+            cts.Cancel();
+            return TestSupport.Lossy(128, path: path);
+        });
+
+        var summary = await new LibraryScanner(probe, maxParallelism: 1).ScanPlaylistsAsync([playlist], new() { MinBitrateKbps = 256 }, null, cts.Token);
+
+        Assert.True(summary.Cancelled);
+        Assert.True(summary.Scanned < 50);
+        Assert.NotEmpty(summary.Flagged);
+    }
+
     [Fact]
     public async Task MissingFolderThrows() =>
         await Assert.ThrowsAsync<DirectoryNotFoundException>(() =>

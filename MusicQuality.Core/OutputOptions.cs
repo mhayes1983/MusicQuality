@@ -11,7 +11,9 @@ public enum CsvColumns
     /// <summary>Format, codec, lossless, bitrate, sample rate, bit depth, channels, duration and size.</summary>
     AudioDetails = 16,
     Reasons = 32,
-    All = Artist | Song | Album | FullPath | AudioDetails | Reasons,
+    /// <summary>The playlists a file came from; only playlist scans fill it.</summary>
+    Playlists = 64,
+    All = Artist | Song | Album | FullPath | AudioDetails | Reasons | Playlists,
 }
 
 public enum M3uEntryStyle

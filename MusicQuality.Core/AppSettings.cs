@@ -3,10 +3,21 @@ using System.Text.Json.Serialization;
 
 namespace MusicQuality.Core;
 
+public enum ScanMode
+{
+    /// <summary>Every audio file under <see cref="AppSettings.ScanFolder"/>.</summary>
+    Folder,
+    /// <summary>The songs in <see cref="AppSettings.Playlists"/>.</summary>
+    Playlists,
+}
+
 /// <summary>The window's last-used choices. Thresholds are kept while their check is off, so turning it back on restores them.</summary>
 public sealed record AppSettings
 {
+    public ScanMode ScanMode { get; init; }
     public string ScanFolder { get; init; } = "";
+    /// <summary>The .m3u/.m3u8 files to scan in <see cref="ScanMode.Playlists"/> mode.</summary>
+    public IReadOnlyList<string> Playlists { get; init; } = [];
     public string OutputFolder { get; init; } = "";
     public bool CheckBitrate { get; init; } = true;
     public int BitrateKbps { get; init; } = 256;
@@ -16,6 +27,8 @@ public sealed record AppSettings
     public bool CheckBitDepth { get; init; }
     public int BitDepth { get; init; } = 16;
     public bool IncludeUnreadable { get; init; } = true;
+    /// <summary>Lists playlist entries whose file isn't on disk. Applies only to playlist scans.</summary>
+    public bool IncludeMissing { get; init; } = true;
     public OutputOptions Output { get; init; } = new();
 
     public QualityCriteria ToCriteria() => new()
@@ -25,6 +38,7 @@ public sealed record AppSettings
         MinSampleRateHz = CheckSampleRate ? SampleRateHz : null,
         MinBitDepth = CheckBitDepth ? BitDepth : null,
         IncludeUnreadable = IncludeUnreadable,
+        IncludeMissing = ScanMode == ScanMode.Playlists && IncludeMissing,
     };
 }
 
@@ -63,6 +77,7 @@ public sealed class SettingsStore(string path)
         {
             ScanFolder = loaded.ScanFolder ?? "",
             OutputFolder = loaded.OutputFolder ?? "",
+            Playlists = loaded.Playlists is null ? [] : [.. loaded.Playlists.Where(p => !string.IsNullOrWhiteSpace(p))],
             Output = loaded.Output ?? new(),
         };
 

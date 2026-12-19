@@ -4,21 +4,23 @@ A Windows desktop app that scans a music collection and lists the files below th
 
 ## Features
 
-- Scans a folder and every folder inside it: MP3, AAC/M4A, ALAC, Ogg Vorbis, Opus, WMA (and WMA Lossless), Musepack, FLAC, WAV, AIFF, APE, WavPack and DSD (DSF)
+- Scans a folder and every folder inside it, or only the songs in the M3U playlists (`.m3u`, `.m3u8`) you pick one by one or a folder at a time. Formats: MP3, AAC/M4A, ALAC, Ogg Vorbis, Opus, WMA (and WMA Lossless), Musepack, FLAC, WAV, AIFF, APE, WavPack and DSD (DSF)
 - Quality checks you can combine:
   - **Lossy, below a bitrate** (96 to 320 kbps); VBR files use their average bitrate
   - **Lossy at any bitrate**, for an all-lossless collection
   - **Sample rate below** 22.05, 32, 44.1, 48 or 96 kHz, for any format
   - **Lossless, bit depth below** 16 or 24 bits (DSD is 1-bit by design, so it's never flagged for bit depth)
   - **Unreadable or damaged files**
+  - **Songs in a playlist but missing from disk** (playlist scans only), listed as "Not found"
+- Playlists written by a music server name songs by the server's paths, such as `/music/Artist/Album/01 - Song.mp3`. MusicQuality finds where those live by looking under the folders above the playlist. For a playlist in `Z:\Media\Music\PlayLists`, `/music` is matched to `Z:\Media\Music`. Paths relative to the playlist and ordinary Windows paths work too. A song in several playlists is checked once.
 - A WAV holding MP3, ADPCM or another lossy codec counts as lossy
 - Links and junctions inside the folder are followed, but each folder is scanned only once
 - Each flagged file lists every reason it fell short
-- **CSV** output with the columns you choose: Artist, Song name, Album, Full path, Audio details (format, codec, lossless, bitrate, sample rate, bit depth, channels, duration, size) and Reasons. It opens in Excel with accented names intact. A tag starting with `=`, `+`, `-` or `@` gets a leading `'`, so a spreadsheet shows it as text instead of running it as a formula.
+- **CSV** output with the columns you choose: Artist, Song name, Album, Full path, Audio details (format, codec, lossless, bitrate, sample rate, bit depth, channels, duration, size), Reasons and, for playlist scans, Playlists (which playlists each song is in). It opens in Excel with accented names intact. A tag starting with `=`, `+`, `-` or `@` gets a leading `'`, so a spreadsheet shows it as text instead of running it as a formula.
 - **M3U** output (`.m3u8`) as either a playlist of full paths that players can open, or a plain "Artist - Song name" list to work from
 - Progress while it scans and a preview of the flagged files. You can Cancel or close the window at any time, and what was found so far is still saved.
 - Output files are named by date and time, so runs never overwrite each other (two in the same second get a `-2` suffix). When nothing is flagged, no files are written.
-- Remembers your last folder, checks and output choices
+- Remembers your last folder or playlists, checks and output choices
 - Follows Windows light and dark mode
 
 ## Requirements

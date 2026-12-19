@@ -18,6 +18,9 @@ public sealed record QualityCriteria
     /// <summary>Lists files that couldn't be read, so they can be checked by hand.</summary>
     public bool IncludeUnreadable { get; init; }
 
+    /// <summary>Lists playlist entries whose file isn't on disk.</summary>
+    public bool IncludeMissing { get; init; }
+
     public bool HasAnyCheck =>
-        MinBitrateKbps is not null || FlagAllLossy || MinSampleRateHz is not null || MinBitDepth is not null || IncludeUnreadable;
+        MinBitrateKbps is not null || FlagAllLossy || MinSampleRateHz is not null || MinBitDepth is not null || IncludeUnreadable || IncludeMissing;
 }

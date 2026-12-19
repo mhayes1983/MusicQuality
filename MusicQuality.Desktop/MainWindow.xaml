@@ -17,6 +17,8 @@
         <Style TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
             <Setter Property="Margin" Value="0,0,16,4" />
             <Setter Property="VerticalAlignment" Value="Center" />
+            <!-- Fluent's 120px minimum spaces the CSV columns so widely that they wrap onto a second line. -->
+            <Setter Property="MinWidth" Value="0" />
         </Style>
         <Style TargetType="RadioButton" BasedOn="{StaticResource {x:Type RadioButton}}">
             <Setter Property="Margin" Value="0,0,16,4" />
@@ -37,11 +39,40 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <GroupBox Header="Folder to scan" IsEnabled="{Binding IsIdle}">
-            <DockPanel>
-                <Button DockPanel.Dock="Right" Content="Browse…" Margin="8,0,0,0" Command="{Binding BrowseScanFolderCommand}" />
-                <TextBox Text="{Binding ScanFolder, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Folder to scan" />
-            </DockPanel>
+        <!-- Kept compact: the window has a fixed default height, and anything taller here pushes the progress bar and results off the bottom. -->
+        <GroupBox IsEnabled="{Binding IsIdle}">
+            <GroupBox.Header>
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="Scan" VerticalAlignment="Center" Margin="0,0,16,0" />
+                    <RadioButton GroupName="Mode" Content="A music folder" IsChecked="{Binding ScanFolderMode}" Margin="0,0,16,0" />
+                    <RadioButton GroupName="Mode" Content="Playlists (.m3u, .m3u8)" IsChecked="{Binding ScanPlaylists}" Margin="0" />
+                </StackPanel>
+            </GroupBox.Header>
+            <Grid>
+                <DockPanel Visibility="{Binding ScanFolderMode, Converter={StaticResource Visible}}">
+                    <Button DockPanel.Dock="Right" Content="Browse…" Margin="8,0,0,0" Command="{Binding BrowseScanFolderCommand}" />
+                    <TextBox Text="{Binding ScanFolder, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Folder to scan" />
+                </DockPanel>
+                <DockPanel Visibility="{Binding ScanPlaylists, Converter={StaticResource Visible}}">
+                    <UniformGrid DockPanel.Dock="Right" Columns="2" Rows="2" Margin="8,0,0,0" VerticalAlignment="Top">
+                        <Button Content="Add playlists…" Margin="0,0,4,4" HorizontalAlignment="Stretch" Command="{Binding AddPlaylistsCommand}" />
+                        <Button Content="Add folder…" Margin="0,0,0,4" HorizontalAlignment="Stretch" Command="{Binding AddPlaylistFolderCommand}"
+                                ToolTip="Adds every .m3u and .m3u8 playlist in a folder" />
+                        <Button Content="Remove" Margin="0,0,4,0" HorizontalAlignment="Stretch" Command="{Binding RemovePlaylistsCommand}"
+                                CommandParameter="{Binding SelectedItems, ElementName=PlaylistList}" />
+                        <Button Content="Clear" HorizontalAlignment="Stretch" Command="{Binding ClearPlaylistsCommand}" />
+                    </UniformGrid>
+                    <ListBox x:Name="PlaylistList" ItemsSource="{Binding Playlists}" SelectionMode="Extended" Height="80"
+                             AutomationProperties.Name="Playlists to scan">
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                                <Setter Property="Padding" Value="8,2" />
+                                <Setter Property="MinHeight" Value="0" />
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                    </ListBox>
+                </DockPanel>
+            </Grid>
         </GroupBox>
 
         <GroupBox Grid.Row="1" Header="Flag files that are…" IsEnabled="{Binding IsIdle}">
@@ -76,7 +107,11 @@
                 <TextBlock Grid.Row="3" Grid.Column="2" Margin="12,0,0,0" VerticalAlignment="Center" Opacity="0.7"
                            Text="CD quality is 16-bit." />
 
-                <CheckBox Grid.Row="4" Grid.ColumnSpan="3" Content="Unreadable or damaged files" IsChecked="{Binding IncludeUnreadable}" />
+                <WrapPanel Grid.Row="4" Grid.ColumnSpan="3">
+                    <CheckBox Content="Unreadable or damaged files" IsChecked="{Binding IncludeUnreadable}" />
+                    <CheckBox Content="Songs in a playlist but missing from disk" IsChecked="{Binding IncludeMissing}" IsEnabled="{Binding ScanPlaylists}"
+                              ToolTip="Playlist scans only: listed as &quot;Not found&quot;" />
+                </WrapPanel>
             </Grid>
         </GroupBox>
 
@@ -92,6 +127,8 @@
                         <CheckBox Content="Audio details" IsChecked="{Binding CsvAudioDetails}"
                                   ToolTip="Format, codec, lossless, bitrate, sample rate, bit depth, channels, duration and size" />
                         <CheckBox Content="Reasons" IsChecked="{Binding CsvReasons}" />
+                        <CheckBox Content="Playlists" IsChecked="{Binding CsvPlaylists}" IsEnabled="{Binding ScanPlaylists}"
+                                  ToolTip="Which playlists each song is in (playlist scans only)" />
                     </WrapPanel>
                 </WrapPanel>
                 <WrapPanel Margin="0,6,0,0">
@@ -135,6 +172,7 @@
                 <DataGridTextColumn Header="Hz" Binding="{Binding Info.SampleRateHz}" Width="70" />
                 <DataGridTextColumn Header="Bits" Binding="{Binding Info.BitDepth}" Width="50" />
                 <DataGridTextColumn Header="Reasons" Binding="{Binding ReasonText}" Width="200" />
+                <DataGridTextColumn Header="Playlists" Binding="{Binding PlaylistText}" Width="150" />
                 <DataGridTextColumn Header="Full path" Binding="{Binding Info.Path}" Width="*" />
             </DataGrid.Columns>
         </DataGrid>
