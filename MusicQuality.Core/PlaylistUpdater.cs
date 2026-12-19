@@ -37,13 +37,14 @@ public sealed record PlaylistBackup(string Server, string Username, DateTime Cre
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
     /// <summary>
-    /// Writes the backup into <paramref name="folder"/> as <c>playlists-yyyyMMdd-HHmmss.json</c>, with <c>-2</c>,
-    /// <c>-3</c>… when taken. An existing file is never replaced. Returns the path.
+    /// Writes the backup into <paramref name="folder"/> as <c>playlists-yyyyMMdd-HHmmss-{names}.json</c>, with
+    /// <c>-2</c>, <c>-3</c>… when taken. An existing file is never replaced. Returns the path.
     /// </summary>
     public string Save(string folder)
     {
         Directory.CreateDirectory(folder);
-        var stem = Path.Combine(folder, "playlists-" + Created.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture));
+        var stem = Path.Combine(folder,
+            "playlists-" + Created.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-" + NamesForFile(Playlists));
         for (var n = 1; ; n++)
         {
             var path = n == 1 ? stem + ".json" : $"{stem}-{n.ToString(CultureInfo.InvariantCulture)}.json";
@@ -59,6 +60,21 @@ public sealed record PlaylistBackup(string Server, string Username, DateTime Cre
                 // Taken: try the next name.
             }
         }
+    }
+
+    /// <summary>
+    /// The playlists' names for a file name: the first, then "+ N more" for the rest. Characters Windows doesn't allow
+    /// become "_", and a long name is cut so the path stays short.
+    /// </summary>
+    public static string NamesForFile(IReadOnlyList<PlaylistBackupEntry> playlists)
+    {
+        const int MaxName = 60;
+        var invalid = Path.GetInvalidFileNameChars();
+        var name = new string([.. (playlists.Count == 0 ? "" : playlists[0].Name).Select(c => invalid.Contains(c) || char.IsControl(c) ? '_' : c)]).Trim();
+        if (name.Length > MaxName) name = name[..MaxName].TrimEnd();
+        name = name.TrimEnd('.', ' ');
+        if (name.Length == 0) name = "playlist";
+        return playlists.Count > 1 ? $"{name} + {(playlists.Count - 1).ToString(CultureInfo.InvariantCulture)} more" : name;
     }
 
     /// <summary>Reads a backup. Throws <see cref="InvalidDataException"/> when the file isn't one.</summary>

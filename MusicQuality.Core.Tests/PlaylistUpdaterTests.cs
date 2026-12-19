@@ -66,7 +66,7 @@ public sealed class PlaylistUpdaterTests : IDisposable
         Assert.True(outcome.Changed);
         Assert.Equal(1, outcome.Swapped);
 
-        Assert.Equal(Path.Combine(backups, "playlists-20261219-103000.json"), report.BackupPath);
+        Assert.Equal(Path.Combine(backups, "playlists-20261219-103000-Car.json"), report.BackupPath);
         var backup = PlaylistBackup.Load(report.BackupPath!);
         Assert.Equal("http://nas:4533/", backup.Server);
         Assert.Equal("me", backup.Username);
@@ -155,6 +155,25 @@ public sealed class PlaylistUpdaterTests : IDisposable
         Assert.Contains("no longer on the server", report.Playlists.Single(p => p.PlaylistId == "gone").Problem);
     }
 
+    [Theory]
+    [InlineData(new[] { "Car Songs" }, "Car Songs")]
+    [InlineData(new[] { "Car", "Rock", "Mix" }, "Car + 2 more")]
+    [InlineData(new[] { "AC/DC: Best? <Live>" }, "AC_DC_ Best_ _Live_")]
+    [InlineData(new[] { "Ends with dots..." }, "Ends with dots")]
+    [InlineData(new[] { "???" }, "___")]
+    [InlineData(new[] { "  " }, "playlist")]
+    public void BackupFileNamesSayWhichPlaylists(string[] names, string expected)
+    {
+        Assert.Equal(expected, PlaylistBackup.NamesForFile([.. names.Select(n => new PlaylistBackupEntry("id", n, ["a"]))]));
+    }
+
+    [Fact]
+    public void ALongPlaylistNameIsCut()
+    {
+        var name = PlaylistBackup.NamesForFile([new("id", new string('x', 200), ["a"])]);
+        Assert.Equal(60, name.Length);
+    }
+
     [Fact]
     public void BackupsNeverOverwriteEachOther()
     {
@@ -163,8 +182,8 @@ public sealed class PlaylistUpdaterTests : IDisposable
         var first = backup.Save(backups);
         var second = backup.Save(backups);
 
-        Assert.EndsWith("playlists-20261219-103000.json", first);
-        Assert.EndsWith("playlists-20261219-103000-2.json", second);
+        Assert.EndsWith("playlists-20261219-103000-Car.json", first);
+        Assert.EndsWith("playlists-20261219-103000-Car-2.json", second);
     }
 
     [Theory]
