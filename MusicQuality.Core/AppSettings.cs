@@ -9,6 +9,20 @@ public enum ScanMode
     Folder,
     /// <summary>The songs in <see cref="AppSettings.Playlists"/>.</summary>
     Playlists,
+    /// <summary>The songs in <see cref="NavidromeSettings.PlaylistIds"/> on a Navidrome server.</summary>
+    Navidrome,
+}
+
+/// <summary>The Navidrome server and playlists to scan.</summary>
+public sealed record NavidromeSettings
+{
+    public string ServerUrl { get; init; } = "";
+    public string Username { get; init; } = "";
+    /// <summary>The server's IDs for the playlists to scan. A list, so records compare it by reference.</summary>
+    public IReadOnlyList<string> PlaylistIds { get; init; } = [];
+    public bool RememberPassword { get; init; } = true;
+    /// <summary>The password encrypted with DPAPI for the current Windows user (<see cref="PasswordProtector"/>); null when not remembered.</summary>
+    public string? ProtectedPassword { get; init; }
 }
 
 /// <summary>The window's last-used choices. Thresholds are kept while their check is off, so turning it back on restores them.</summary>
@@ -30,6 +44,7 @@ public sealed record AppSettings
     /// <summary>Lists playlist entries whose file isn't on disk. Applies only to playlist scans.</summary>
     public bool IncludeMissing { get; init; } = true;
     public OutputOptions Output { get; init; } = new();
+    public NavidromeSettings Navidrome { get; init; } = new();
 
     public QualityCriteria ToCriteria() => new()
     {
@@ -37,7 +52,8 @@ public sealed record AppSettings
         FlagAllLossy = FlagAllLossy,
         MinSampleRateHz = CheckSampleRate ? SampleRateHz : null,
         MinBitDepth = CheckBitDepth ? BitDepth : null,
-        IncludeUnreadable = IncludeUnreadable,
+        // Navidrome scans read no files, so nothing can be unreadable or damaged.
+        IncludeUnreadable = IncludeUnreadable && ScanMode != ScanMode.Navidrome,
         IncludeMissing = ScanMode == ScanMode.Playlists && IncludeMissing,
     };
 }
@@ -79,6 +95,14 @@ public sealed class SettingsStore(string path)
             OutputFolder = loaded.OutputFolder ?? "",
             Playlists = loaded.Playlists is null ? [] : [.. loaded.Playlists.Where(p => !string.IsNullOrWhiteSpace(p))],
             Output = loaded.Output ?? new(),
+            Navidrome = loaded.Navidrome is not { } navidrome
+                ? new()
+                : navidrome with
+                {
+                    ServerUrl = navidrome.ServerUrl ?? "",
+                    Username = navidrome.Username ?? "",
+                    PlaylistIds = navidrome.PlaylistIds is null ? [] : [.. navidrome.PlaylistIds.Where(id => !string.IsNullOrWhiteSpace(id))],
+                },
         };
 
     public void Save(AppSettings settings)

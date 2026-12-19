@@ -9,7 +9,15 @@ public sealed class LibraryScanner(IAudioProbe probe, int maxParallelism = 4)
     private static readonly TimeSpan ReportEvery = TimeSpan.FromMilliseconds(100);
 
     /// <summary>A file to check, the playlists it came from (none for a folder scan), and whether it's on disk.</summary>
-    private sealed record Item(string Path, List<string>? Playlists, bool Exists);
+    private sealed record Item(string Path, List<string>? Playlists, bool Exists)
+    {
+        /// <summary>What a server already said about the song; when set, the file isn't probed.</summary>
+        public AudioInfo? Known { get; init; }
+
+        /// <summary>The song's and its playlists' Navidrome IDs, for a Navidrome scan.</summary>
+        public string? SongId { get; init; }
+        public List<NavidromePlaylistRef>? PlaylistRefs { get; init; }
+    }
 
     /// <summary>Counts shared by the listing and checking phases, and the progress reports made from them.</summary>
     private sealed class Tally(IProgress<ScanProgress>? progress)
@@ -56,7 +64,7 @@ public sealed class LibraryScanner(IAudioProbe probe, int maxParallelism = 4)
                 Interlocked.Increment(ref tally.Found);
                 tally.Report(false);
             }
-            return list;
+            return Task.FromResult(list);
         }, criteria, progress, cancellationToken);
 
         lock (skippedFolders)
@@ -134,10 +142,82 @@ public sealed class LibraryScanner(IAudioProbe probe, int maxParallelism = 4)
             }
             Volatile.Write(ref tally.Found, order.Count(i => i.Exists));
             Volatile.Write(ref tally.Missing, order.Count(i => !i.Exists));
-            return order;
+            return Task.FromResult(order);
         }, criteria, progress, cancellationToken);
 
         return summary with { SkippedPlaylists = [.. skippedPlaylists] };
+    }
+
+    /// <summary>
+    /// Checks the songs in Navidrome playlists, using what the server reports about each one: no file is opened, so
+    /// nothing is unreadable or damaged. A song in several playlists is checked once and lists them all. The server
+    /// leaves out songs whose file it can't find, so a playlist's missing songs are counted (its song count less the
+    /// songs returned) but can't be listed. A playlist that fails to load is skipped and named; a failure to list the
+    /// playlists at all (a wrong address or password) fails the scan.
+    /// </summary>
+    public async Task<ScanSummary> ScanNavidromeAsync(
+        INavidromeClient client,
+        IReadOnlyList<string> playlistIds,
+        QualityCriteria criteria,
+        IProgress<ScanProgress>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        var skippedPlaylists = new List<string>();
+        var shortfalls = new List<PlaylistShortfall>();
+        var summary = await RunAsync(async tally =>
+        {
+            // Names for playlists that then fail to load; this call also checks the address and sign-in.
+            var names = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var playlist in await client.GetPlaylistsAsync(cancellationToken))
+                names.TryAdd(playlist.Id, playlist.Name);
+
+            var bySong = new Dictionary<string, Item>(StringComparer.Ordinal);
+            var order = new List<Item>();
+            foreach (var id in playlistIds.Distinct(StringComparer.Ordinal))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var name = names.TryGetValue(id, out var known) && !string.IsNullOrWhiteSpace(known) ? known : $"Playlist {id}";
+                NavidromePlaylistDetail detail;
+                try { detail = await client.GetPlaylistAsync(id, cancellationToken); }
+                catch (Exception) when (!cancellationToken.IsCancellationRequested)
+                {
+                    skippedPlaylists.Add(names.ContainsKey(id) ? name : $"{name} (no longer on the server)");
+                    continue;
+                }
+
+                if (!string.IsNullOrWhiteSpace(detail.Playlist.Name)) name = detail.Playlist.Name;
+                var missing = Math.Max(0, detail.Playlist.SongCount - detail.Entries.Count);
+                if (missing > 0)
+                {
+                    shortfalls.Add(new(name, missing));
+                    Interlocked.Add(ref tally.Missing, missing);
+                }
+
+                var playlistRef = new NavidromePlaylistRef(id, name);
+                foreach (var song in detail.Entries)
+                {
+                    var info = song.ToAudioInfo();
+                    var key = string.IsNullOrEmpty(song.Id) ? info.Path : song.Id;
+                    if (bySong.TryGetValue(key, out var item))
+                    {
+                        if (!item.PlaylistRefs!.Any(p => p.Id == id))
+                        {
+                            item.PlaylistRefs!.Add(playlistRef);
+                            item.Playlists!.Add(name);
+                        }
+                        continue;
+                    }
+                    item = new Item(info.Path, [name], Exists: true) { Known = info, SongId = song.Id, PlaylistRefs = [playlistRef] };
+                    bySong.Add(key, item);
+                    order.Add(item);
+                    Interlocked.Increment(ref tally.Found);
+                }
+                tally.Report(false);
+            }
+            return order;
+        }, criteria with { IncludeUnreadable = false, IncludeMissing = false }, progress, cancellationToken);
+
+        return summary with { SkippedPlaylists = [.. skippedPlaylists], MissingByPlaylist = [.. shortfalls] };
     }
 
     /// <summary>One line of one playlist, and where it points on this PC.</summary>
@@ -163,7 +243,7 @@ public sealed class LibraryScanner(IAudioProbe probe, int maxParallelism = 4)
 
     /// <summary>Lists everything first, so progress can show a total, then checks the files in parallel.</summary>
     private async Task<ScanSummary> RunAsync(
-        Func<Tally, List<Item>> list,
+        Func<Tally, Task<List<Item>>> list,
         QualityCriteria criteria,
         IProgress<ScanProgress>? progress,
         CancellationToken cancellationToken)
@@ -175,7 +255,8 @@ public sealed class LibraryScanner(IAudioProbe probe, int maxParallelism = 4)
         {
             var reasons = QualityEvaluator.Evaluate(info, criteria);
             if (reasons.Count == 0) return;
-            results.Add(new ScanResult(info, reasons, item.Playlists));
+            var source = item.SongId is { } songId ? new NavidromeSource(songId, [.. item.PlaylistRefs ?? []]) : null;
+            results.Add(new ScanResult(info, reasons, item.Playlists, source));
             Interlocked.Increment(ref tally.Flagged);
         }
 
@@ -195,7 +276,7 @@ public sealed class LibraryScanner(IAudioProbe probe, int maxParallelism = 4)
             }, (item, _) =>
             {
                 AudioInfo info;
-                try { info = probe.Probe(item.Path); }
+                try { info = item.Known ?? probe.Probe(item.Path); }
                 catch (Exception ex) { info = AudioInfo.Unreadable(item.Path, ex.Message); }
 
                 if (!info.IsReadable) Interlocked.Increment(ref tally.Unreadable);

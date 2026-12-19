@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Net.Http;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MusicQuality.Core;
@@ -35,19 +36,49 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>The playlists to scan, in the order they were added.</summary>
     public ObservableCollection<string> Playlists { get; } = [];
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(ScanFolderMode), nameof(Problem)), NotifyCanExecuteChangedFor(nameof(ScanCommand))]
-    private bool scanPlaylists;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ScanFolderMode), nameof(ScanPlaylists), nameof(ScanNavidrome), nameof(UnreadableApplies), nameof(NamesPlaylists), nameof(Problem))]
+    [NotifyPropertyChangedFor(nameof(IncludeUnreadableShown), nameof(IncludeMissingShown), nameof(CsvPlaylistsShown))]
+    [NotifyCanExecuteChangedFor(nameof(ScanCommand))]
+    private ScanMode scanMode;
 
+    // One bool per radio button. Only a tick changes the mode: WPF unticks the old button too, in either order.
     public bool ScanFolderMode
     {
-        get => !ScanPlaylists;
-        set => ScanPlaylists = !value;
+        get => ScanMode == ScanMode.Folder;
+        set { if (value) ScanMode = ScanMode.Folder; }
     }
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(Problem)), NotifyCanExecuteChangedFor(nameof(ScanCommand))]
+    public bool ScanPlaylists
+    {
+        get => ScanMode == ScanMode.Playlists;
+        set
+        {
+            if (value) ScanMode = ScanMode.Playlists;
+            else if (ScanMode == ScanMode.Playlists) ScanMode = ScanMode.Folder;
+        }
+    }
+
+    public bool ScanNavidrome
+    {
+        get => ScanMode == ScanMode.Navidrome;
+        set
+        {
+            if (value) ScanMode = ScanMode.Navidrome;
+            else if (ScanMode == ScanMode.Navidrome) ScanMode = ScanMode.Folder;
+        }
+    }
+
+    /// <summary>A Navidrome scan opens no files, so the unreadable and damaged check doesn't apply.</summary>
+    public bool UnreadableApplies => ScanMode != ScanMode.Navidrome;
+
+    /// <summary>Playlist and Navidrome scans name the playlists each song is in; a folder scan has none.</summary>
+    public bool NamesPlaylists => ScanMode != ScanMode.Folder;
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(Problem), nameof(IncludeMissingShown)), NotifyCanExecuteChangedFor(nameof(ScanCommand))]
     private bool includeMissing;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(Problem)), NotifyCanExecuteChangedFor(nameof(ScanCommand))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(Problem), nameof(CsvPlaylistsShown)), NotifyCanExecuteChangedFor(nameof(ScanCommand))]
     private bool csvPlaylists;
 
     public static IReadOnlyList<int> BitrateChoices { get; } = [96, 128, 160, 192, 224, 256, 320];
@@ -81,8 +112,29 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty]
     private int bitDepth;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(Problem)), NotifyCanExecuteChangedFor(nameof(ScanCommand))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(Problem), nameof(IncludeUnreadableShown)), NotifyCanExecuteChangedFor(nameof(ScanCommand))]
     private bool includeUnreadable;
+
+    // What the check boxes show. A check that doesn't apply to the chosen source is greyed out and shown unticked,
+    // while the saved choice underneath is kept for the sources it does apply to.
+
+    public bool IncludeUnreadableShown
+    {
+        get => UnreadableApplies && IncludeUnreadable;
+        set { if (UnreadableApplies) IncludeUnreadable = value; }
+    }
+
+    public bool IncludeMissingShown
+    {
+        get => ScanPlaylists && IncludeMissing;
+        set { if (ScanPlaylists) IncludeMissing = value; }
+    }
+
+    public bool CsvPlaylistsShown
+    {
+        get => NamesPlaylists && CsvPlaylists;
+        set { if (NamesPlaylists) CsvPlaylists = value; }
+    }
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(Problem)), NotifyCanExecuteChangedFor(nameof(ScanCommand))]
     private bool writeCsv;
@@ -118,6 +170,7 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsIdle)), NotifyCanExecuteChangedFor(nameof(ScanCommand), nameof(OpenOutputFolderCommand))]
+    [NotifyCanExecuteChangedFor(nameof(TestConnectionCommand), nameof(LoadNavidromePlaylistsCommand))]
     private bool isScanning;
 
     public bool IsIdle => !IsScanning;
@@ -146,24 +199,33 @@ public sealed partial class MainViewModel : ObservableObject
         (CsvPlaylists ? CsvColumns.Playlists : 0);
 
     /// <summary>The columns a scan in the current mode writes: a folder scan has no playlists to name.</summary>
-    private CsvColumns ColumnsToWrite => ScanPlaylists ? CsvColumns : CsvColumns & ~CsvColumns.Playlists;
+    private CsvColumns ColumnsToWrite => NamesPlaylists ? CsvColumns : CsvColumns & ~CsvColumns.Playlists;
 
     /// <summary>Why Scan is unavailable, or null when it's ready.</summary>
     public string? Problem
     {
         get
         {
-            if (ScanPlaylists)
+            switch (ScanMode)
             {
-                if (Playlists.Count == 0) return "Add at least one playlist.";
+                case ScanMode.Playlists:
+                    if (Playlists.Count == 0) return "Add at least one playlist.";
+                    break;
+                case ScanMode.Navidrome:
+                    if (ConnectionProblem is { } connection) return connection;
+                    if (SelectedNavidromeIds.Count == 0)
+                        return NavidromePlaylistsLoaded ? "Tick at least one Navidrome playlist." : "Load the Navidrome playlists and tick at least one.";
+                    break;
+                default:
+                    if (string.IsNullOrWhiteSpace(ScanFolder)) return "Choose a folder to scan.";
+                    if (!Directory.Exists(ScanFolder)) return "The folder to scan doesn't exist.";
+                    break;
             }
-            else
+            if (!CheckBitrate && !FlagAllLossy && !CheckSampleRate && !CheckBitDepth && !(UnreadableApplies && IncludeUnreadable)
+                && !(ScanPlaylists && IncludeMissing))
             {
-                if (string.IsNullOrWhiteSpace(ScanFolder)) return "Choose a folder to scan.";
-                if (!Directory.Exists(ScanFolder)) return "The folder to scan doesn't exist.";
-            }
-            if (!CheckBitrate && !FlagAllLossy && !CheckSampleRate && !CheckBitDepth && !IncludeUnreadable && !(ScanPlaylists && IncludeMissing))
                 return "Choose at least one quality check.";
+            }
             if (!WriteCsv && !WriteM3u) return "Choose CSV, M3U or both.";
             if (WriteCsv && ColumnsToWrite == CsvColumns.None) return "Choose at least one CSV column.";
             if (string.IsNullOrWhiteSpace(OutputFolder)) return "Choose an output folder.";
@@ -173,8 +235,16 @@ public sealed partial class MainViewModel : ObservableObject
 
     public AppSettings ToSettings() => new()
     {
-        ScanMode = ScanPlaylists ? ScanMode.Playlists : ScanMode.Folder,
+        ScanMode = ScanMode,
         ScanFolder = ScanFolder,
+        Navidrome = new()
+        {
+            ServerUrl = NavidromeUrl.Trim(),
+            Username = NavidromeUsername.Trim(),
+            PlaylistIds = [.. SelectedNavidromeIds],
+            RememberPassword = RememberPassword,
+            ProtectedPassword = RememberPassword ? ProtectPassword(NavidromePassword) : null,
+        },
         Playlists = [.. Playlists],
         IncludeMissing = IncludeMissing,
         OutputFolder = OutputFolder,
@@ -203,8 +273,13 @@ public sealed partial class MainViewModel : ObservableObject
 
     private void Apply(AppSettings s)
     {
-        ScanPlaylists = s.ScanMode == ScanMode.Playlists;
+        ScanMode = Enum.IsDefined(s.ScanMode) ? s.ScanMode : ScanMode.Folder;
         ScanFolder = s.ScanFolder;
+        NavidromeUrl = s.Navidrome.ServerUrl;
+        NavidromeUsername = s.Navidrome.Username;
+        RememberPassword = s.Navidrome.RememberPassword;
+        NavidromePassword = s.Navidrome.RememberPassword ? PasswordProtector.Unprotect(s.Navidrome.ProtectedPassword) ?? "" : "";
+        savedPlaylistIds = s.Navidrome.PlaylistIds;
         AddPlaylistPaths(s.Playlists);
         IncludeMissing = s.IncludeMissing;
         OutputFolder = string.IsNullOrWhiteSpace(s.OutputFolder)
@@ -232,6 +307,179 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     private static int Pick(IReadOnlyList<int> choices, int value, int fallback) => choices.Contains(value) ? value : fallback;
+
+    /// <summary>The password encrypted for this Windows user, or null when there's none or DPAPI refuses (it's then just not remembered).</summary>
+    private static string? ProtectPassword(string password)
+    {
+        if (password.Length == 0) return null;
+        try { return PasswordProtector.Protect(password); }
+        catch (Exception ex) when (ex is System.Security.Cryptography.CryptographicException or PlatformNotSupportedException) { return null; }
+    }
+
+    // ---- Navidrome ----
+
+    private static readonly HttpClient NavidromeHttp = new() { Timeout = TimeSpan.FromSeconds(30) };
+
+    /// <summary>Makes the client for a server; tests swap in a fake.</summary>
+    public Func<NavidromeConnection, INavidromeClient> CreateNavidromeClient { get; set; } = c => new NavidromeClient(NavidromeHttp, c);
+
+    /// <summary>The playlist IDs saved last time, used until the playlists are loaded and ticked here.</summary>
+    private IReadOnlyList<string> savedPlaylistIds = [];
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(Problem), nameof(NavidromeWarning), nameof(HasNavidromeWarning))]
+    [NotifyCanExecuteChangedFor(nameof(ScanCommand), nameof(TestConnectionCommand), nameof(LoadNavidromePlaylistsCommand))]
+    private string navidromeUrl = "";
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(Problem))]
+    [NotifyCanExecuteChangedFor(nameof(ScanCommand), nameof(TestConnectionCommand), nameof(LoadNavidromePlaylistsCommand))]
+    private string navidromeUsername = "";
+
+    /// <summary>Set by the window's password box, which can't be bound.</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(Problem))]
+    [NotifyCanExecuteChangedFor(nameof(ScanCommand), nameof(TestConnectionCommand), nameof(LoadNavidromePlaylistsCommand))]
+    private string navidromePassword = "";
+
+    [ObservableProperty]
+    private bool rememberPassword = true;
+
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(TestConnectionCommand), nameof(LoadNavidromePlaylistsCommand))]
+    private bool isConnecting;
+
+    /// <summary>The server's playlists, once loaded, with a tick for each one to scan.</summary>
+    public ObservableCollection<NavidromePlaylistChoice> NavidromePlaylists { get; } = [];
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(Problem), nameof(NavidromeSelectionText))]
+    private bool navidromePlaylistsLoaded;
+
+    /// <summary>The IDs of the playlists to scan: those ticked once loaded, otherwise the ones saved last time.</summary>
+    public IReadOnlyList<string> SelectedNavidromeIds => NavidromePlaylistsLoaded
+        ? [.. NavidromePlaylists.Where(p => p.IsSelected).Select(p => p.Playlist.Id)]
+        : savedPlaylistIds;
+
+    /// <summary>Ticked when every playlist is, unticked when none is, and in between otherwise. Setting it ticks or unticks them all.</summary>
+    public bool? AllNavidromePlaylistsSelected
+    {
+        get
+        {
+            var ticked = NavidromePlaylists.Count(p => p.IsSelected);
+            return ticked == 0 ? false : ticked == NavidromePlaylists.Count ? true : null;
+        }
+        set
+        {
+            var tick = value ?? false;
+            foreach (var playlist in NavidromePlaylists) playlist.IsSelected = tick;
+        }
+    }
+
+    public string NavidromeSelectionText
+    {
+        get
+        {
+            if (!NavidromePlaylistsLoaded)
+            {
+                return savedPlaylistIds.Count == 0
+                    ? "Press Load playlists to choose which to scan."
+                    : $"{Plural(savedPlaylistIds.Count, "playlist")} chosen last time. Press Load playlists to see or change them.";
+            }
+            return $"{NavidromePlaylists.Count(p => p.IsSelected):N0} of {Plural(NavidromePlaylists.Count, "playlist")} ticked.";
+        }
+    }
+
+    /// <summary>Why the server can't be reached with what's typed, or null when it can be tried.</summary>
+    private string? ConnectionProblem
+    {
+        get
+        {
+            if (NavidromeAddress.Parse(NavidromeUrl, out var problem) is null) return problem;
+            if (string.IsNullOrWhiteSpace(NavidromeUsername)) return "Enter your Navidrome username.";
+            if (NavidromePassword.Length == 0) return "Enter your Navidrome password.";
+            return null;
+        }
+    }
+
+    /// <summary>A warning when the sign-in would cross the internet unencrypted; plain http on the local network is allowed.</summary>
+    public string? NavidromeWarning => NavidromeAddress.Parse(NavidromeUrl, out _) is { } uri ? NavidromeAddress.Warning(uri) : null;
+
+    public bool HasNavidromeWarning => NavidromeWarning is not null;
+
+    private NavidromeConnection Connection() =>
+        new(NavidromeAddress.Parse(NavidromeUrl, out var problem) ?? throw new InvalidOperationException(problem),
+            NavidromeUsername.Trim(), NavidromePassword);
+
+    private bool CanConnect() => !IsScanning && !IsConnecting && ConnectionProblem is null;
+
+    [RelayCommand(CanExecute = nameof(CanConnect))]
+    private async Task TestConnectionAsync()
+    {
+        IsConnecting = true;
+        Status = "Connecting to Navidrome…";
+        try
+        {
+            var connection = Connection();
+            await CreateNavidromeClient(connection).PingAsync();
+            Status = $"Connected to {connection.ServerUrl} as {connection.Username}.";
+        }
+        catch (Exception ex)
+        {
+            Status = "Couldn't connect to Navidrome: " + ex.Message;
+        }
+        finally
+        {
+            IsConnecting = false;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanConnect))]
+    private async Task LoadNavidromePlaylistsAsync()
+    {
+        IsConnecting = true;
+        Status = "Loading Navidrome playlists…";
+        try
+        {
+            var connection = Connection();
+            var keep = SelectedNavidromeIds.ToHashSet(StringComparer.Ordinal);
+            var playlists = await CreateNavidromeClient(connection).GetPlaylistsAsync();
+
+            foreach (var old in NavidromePlaylists) old.PropertyChanged -= OnNavidromeChoiceChanged;
+            NavidromePlaylists.Clear();
+            foreach (var playlist in playlists.OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase))
+            {
+                var choice = new NavidromePlaylistChoice(playlist, connection.Username) { IsSelected = keep.Contains(playlist.Id) };
+                choice.PropertyChanged += OnNavidromeChoiceChanged;
+                NavidromePlaylists.Add(choice);
+            }
+            NavidromePlaylistsLoaded = true;
+            OnNavidromeSelectionChanged();
+
+            var gone = keep.Count(id => !playlists.Any(p => p.Id == id));
+            Status = playlists.Count == 0
+                ? "Navidrome has no playlists you can see."
+                : $"Loaded {Plural(playlists.Count, "playlist")}." + (gone > 0 ? $" {Plural(gone, "playlist")} chosen before {(gone == 1 ? "is" : "are")} no longer on the server." : "");
+        }
+        catch (Exception ex)
+        {
+            Status = "Couldn't load the Navidrome playlists: " + ex.Message;
+        }
+        finally
+        {
+            IsConnecting = false;
+        }
+    }
+
+    private void OnNavidromeChoiceChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(NavidromePlaylistChoice.IsSelected)) OnNavidromeSelectionChanged();
+    }
+
+    private void OnNavidromeSelectionChanged()
+    {
+        OnPropertyChanged(nameof(AllNavidromePlaylistsSelected));
+        OnPropertyChanged(nameof(NavidromeSelectionText));
+        OnPropertyChanged(nameof(Problem));
+        ScanCommand.NotifyCanExecuteChanged();
+    }
+
+    private static string Plural(int count, string noun) => $"{count:N0} {noun}{(count == 1 ? "" : "s")}";
 
     [RelayCommand]
     private void BrowseScanFolder()
@@ -312,7 +560,12 @@ public sealed partial class MainViewModel : ObservableObject
         Results = [];
         Found = Scanned = 0;
         IsListing = true;
-        Status = ScanPlaylists ? "Reading playlists…" : "Finding audio files…";
+        Status = ScanMode switch
+        {
+            ScanMode.Playlists => "Reading playlists…",
+            ScanMode.Navidrome => "Reading Navidrome playlists…",
+            _ => "Finding audio files…",
+        };
         SaveSettings();
         var settings = ToSettings();
         var output = settings.Output with { CsvColumns = ColumnsToWrite };
@@ -324,18 +577,28 @@ public sealed partial class MainViewModel : ObservableObject
                 Found = p.Found;
                 Scanned = p.Scanned;
                 IsListing = !p.ListingDone;
-                var notFound = settings.ScanMode == ScanMode.Playlists ? $" · {p.Missing:N0} not found" : "";
-                Status = p.ListingDone
-                    ? $"Scanned {p.Scanned:N0} of {p.Found:N0} · {p.Flagged:N0} flagged · {p.Unreadable:N0} unreadable{notFound}"
-                    : settings.ScanMode == ScanMode.Playlists
-                        ? $"Reading playlists… {p.Found + p.Missing:N0} songs so far"
-                        : $"Finding audio files… {p.Found:N0} so far";
+                Status = settings.ScanMode switch
+                {
+                    ScanMode.Navidrome => p.ListingDone
+                        ? $"Checked {p.Scanned:N0} of {p.Found:N0} songs · {p.Flagged:N0} flagged · {p.Missing:N0} the server can't find"
+                        : $"Reading Navidrome playlists… {p.Found:N0} songs so far",
+                    ScanMode.Playlists => p.ListingDone
+                        ? $"Scanned {p.Scanned:N0} of {p.Found:N0} · {p.Flagged:N0} flagged · {p.Unreadable:N0} unreadable · {p.Missing:N0} not found"
+                        : $"Reading playlists… {p.Found + p.Missing:N0} songs so far",
+                    _ => p.ListingDone
+                        ? $"Scanned {p.Scanned:N0} of {p.Found:N0} · {p.Flagged:N0} flagged · {p.Unreadable:N0} unreadable"
+                        : $"Finding audio files… {p.Found:N0} so far",
+                };
             });
 
             var scanner = new LibraryScanner(new TagLibAudioProbe());
-            var summary = settings.ScanMode == ScanMode.Playlists
-                ? await scanner.ScanPlaylistsAsync(settings.Playlists, settings.ToCriteria(), progress, cancellationToken)
-                : await scanner.ScanAsync(settings.ScanFolder, settings.ToCriteria(), progress, cancellationToken);
+            var summary = settings.ScanMode switch
+            {
+                ScanMode.Navidrome => await scanner.ScanNavidromeAsync(
+                    CreateNavidromeClient(Connection()), settings.Navidrome.PlaylistIds, settings.ToCriteria(), progress, cancellationToken),
+                ScanMode.Playlists => await scanner.ScanPlaylistsAsync(settings.Playlists, settings.ToCriteria(), progress, cancellationToken),
+                _ => await scanner.ScanAsync(settings.ScanFolder, settings.ToCriteria(), progress, cancellationToken),
+            };
             Results = summary.Flagged;
 
             lastOutputs = await Task.Run(() => ReportExporter.Export(summary.Flagged, output, settings.OutputFolder, DateTime.Now));
@@ -345,9 +608,19 @@ public sealed partial class MainViewModel : ObservableObject
             var saved = lastOutputs.Count == 0
                 ? "Nothing flagged, so no files were saved."
                 : $"Saved {string.Join(" and ", lastOutputs.Select(Path.GetFileName))}" + (summary.Cancelled ? " (partial list)." : ".");
-            var notFound = settings.ScanMode == ScanMode.Playlists ? $" · {summary.Missing:N0} not found on disk" : "";
-            Status = $"{what} {summary.Scanned:N0} files scanned in {CsvReportWriter.FormatDuration(summary.Elapsed)} · {summary.Flagged.Count:N0} flagged · " +
-                     $"{summary.Unreadable:N0} unreadable{notFound}. {saved}" + SkippedText(summary.SkippedFolders) + SkippedPlaylistsText(summary.SkippedPlaylists);
+            var elapsed = CsvReportWriter.FormatDuration(summary.Elapsed);
+            var skipped = SkippedText(summary.SkippedFolders) + SkippedPlaylistsText(summary.SkippedPlaylists);
+            Status = settings.ScanMode switch
+            {
+                ScanMode.Navidrome =>
+                    $"{what} {summary.Scanned:N0} songs checked in {elapsed} · {summary.Flagged.Count:N0} flagged{ServerMissingText(summary)}. {saved}{skipped}",
+                ScanMode.Playlists =>
+                    $"{what} {summary.Scanned:N0} files scanned in {elapsed} · {summary.Flagged.Count:N0} flagged · " +
+                    $"{summary.Unreadable:N0} unreadable · {summary.Missing:N0} not found on disk. {saved}{skipped}",
+                _ =>
+                    $"{what} {summary.Scanned:N0} files scanned in {elapsed} · {summary.Flagged.Count:N0} flagged · " +
+                    $"{summary.Unreadable:N0} unreadable. {saved}{skipped}",
+            };
         }
         catch (Exception ex)
         {
@@ -367,6 +640,18 @@ public sealed partial class MainViewModel : ObservableObject
         1 => $" Couldn't open 1 folder, so it was skipped: {skipped[0]}",
         _ => $" Couldn't open {skipped.Count:N0} folders, so they were skipped, including {skipped[0]}",
     };
+
+    /// <summary>
+    /// Counts the songs Navidrome's playlists hold but the server can't find a file for. It leaves them out of what it
+    /// returns, so they can't be listed, only counted, and the playlists with the most are named.
+    /// </summary>
+    private static string ServerMissingText(ScanSummary summary)
+    {
+        if (summary.Missing == 0) return "";
+        var worst = summary.MissingByPlaylist.OrderByDescending(m => m.Missing).Take(3).Select(m => $"{m.Playlist} {m.Missing:N0}");
+        var more = summary.MissingByPlaylist.Count > 3 ? ", …" : "";
+        return $" · {Plural(summary.Missing, "song")} the server can't find ({string.Join(", ", worst)}{more})";
+    }
 
     /// <summary>Names the playlists the scan couldn't read, so their songs aren't silently missing.</summary>
     private static string SkippedPlaylistsText(IReadOnlyList<string> skipped) => skipped.Count switch

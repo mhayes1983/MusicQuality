@@ -5,22 +5,24 @@ A Windows desktop app that scans a music collection and lists the files below th
 ## Features
 
 - Scans a folder and every folder inside it, or only the songs in the M3U playlists (`.m3u`, `.m3u8`) you pick one by one or a folder at a time (that folder's playlists only, not its subfolders). Formats: MP3, AAC/M4A, ALAC, Ogg Vorbis, Opus, WMA (and WMA Lossless), Musepack, FLAC, WAV, AIFF, APE, WavPack and DSD (DSF)
+- Or scans the playlists on a **Navidrome** server, using what the server reports about each song (no file is opened, so it needs no access to the music folder). Enter the server address, username and password, press **Load playlists** and tick the ones to scan; each shows its song count and whether it's smart, read-only or someone else's. **Test connection** checks the address and sign-in. The password is sent as a salted token in the request body, never in a URL, and if you tick **Remember password** it's stored encrypted for your Windows account (DPAPI), not as plain text. Plain `http://` is fine on your local network; for any other address you'll see a warning to use `https://`. Navidrome leaves songs whose file it can't find out of a playlist, so those are counted per playlist in the status rather than listed. Full paths are the server's own paths (`/music/…`). Nothing on the server is changed.
 - Quality checks you can combine:
   - **Lossy, below a bitrate** (96 to 320 kbps); VBR files use their average bitrate
   - **Lossy at any bitrate**, for an all-lossless collection
   - **Sample rate below** 22.05, 32, 44.1, 48 or 96 kHz, for any format
   - **Lossless, bit depth below** 16 or 24 bits (DSD is 1-bit by design, so it's never flagged for bit depth)
-  - **Unreadable or damaged files**
-  - **Songs in a playlist but missing from disk** (playlist scans only), listed as "Not found"
+  - **Unreadable or damaged files** (not for Navidrome scans, which open no files)
+  - **Songs in a playlist but missing from disk** (`.m3u` playlist scans only), listed as "Not found"
+- For Navidrome scans, an `.m4a` or `.wma` counts as ALAC or WMA Lossless only when its bitrate is above 400 kbps, since the server doesn't name the codec
 - Playlists written by a music server name songs by the server's paths, such as `/music/Artist/Album/01 - Song.mp3`. MusicQuality finds where those live by looking under the folders above the playlist. For a playlist in `Z:\Media\Music\PlayLists`, `/music` is matched to `Z:\Media\Music`. Paths relative to the playlist and ordinary Windows paths work too. Playlists can be UTF-8 or older Windows (ANSI) text. A song in several playlists is checked once.
 - A WAV holding MP3, ADPCM or another lossy codec counts as lossy
 - Links and junctions inside the folder are followed, but each folder is scanned only once
 - Each flagged file lists every reason it fell short
-- **CSV** output with the columns you choose: Artist, Song name, Album, Full path, Audio details (format, codec, lossless, bitrate, sample rate, bit depth, channels, duration, size), Reasons and, for playlist scans, Playlists (which playlists each song is in). It opens in Excel with accented names intact. A tag starting with `=`, `+`, `-` or `@` gets a leading `'`, so a spreadsheet shows it as text instead of running it as a formula.
+- **CSV** output with the columns you choose: Artist, Song name, Album, Full path, Audio details (format, codec, lossless, bitrate, sample rate, bit depth, channels, duration, size), Reasons and, for playlist and Navidrome scans, Playlists (which playlists each song is in). It opens in Excel with accented names intact. A tag starting with `=`, `+`, `-` or `@` gets a leading `'`, so a spreadsheet shows it as text instead of running it as a formula.
 - **M3U** output (`.m3u8`) as either a playlist of full paths that players can open, or a plain "Artist - Song name" list to work from. Unreadable and "Not found" files are left out, since there's nothing to play.
 - Progress while it scans and a preview of the flagged files. You can Cancel or close the window at any time, and what was found so far is still saved.
 - Output files are named by date and time, so runs never overwrite each other (two in the same second get a `-2` suffix). When nothing is flagged, no files are written.
-- Remembers your last folder or playlists, checks and output choices
+- Remembers your last folder, playlists or Navidrome server and playlists, checks and output choices
 - Follows Windows light and dark mode
 
 ## Requirements
