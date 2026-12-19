@@ -7,6 +7,13 @@ public static class PlaylistReader
 {
     private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
+    /// <summary>
+    /// Windows-1252, what older .m3u files written on Windows use. It differs from Latin-1 in 0x80–0x9F, which hold
+    /// ’ – … and other punctuation common in song titles. Taken from the provider directly, so nothing is registered
+    /// process-wide.
+    /// </summary>
+    private static readonly Encoding Windows1252 = CodePagesEncodingProvider.Instance.GetEncoding(1252) ?? Encoding.Latin1;
+
     public static bool IsPlaylistFile(string path)
     {
         var extension = Path.GetExtension(path);
@@ -38,12 +45,12 @@ public static class PlaylistReader
         return entries;
     }
 
-    /// <summary>UTF-8 (with or without a BOM) when the bytes are valid UTF-8, otherwise Latin-1, as older ANSI .m3u files are.</summary>
+    /// <summary>UTF-8 (with or without a BOM) when the bytes are valid UTF-8, otherwise Windows-1252, as older ANSI .m3u files are.</summary>
     public static string Decode(byte[] bytes)
     {
         var span = bytes.AsSpan();
         if (span.StartsWith((ReadOnlySpan<byte>)[0xEF, 0xBB, 0xBF])) span = span[3..];
         try { return StrictUtf8.GetString(span); }
-        catch (DecoderFallbackException) { return Encoding.Latin1.GetString(span); }
+        catch (DecoderFallbackException) { return Windows1252.GetString(span); }
     }
 }

@@ -11,9 +11,15 @@ public enum CsvColumns
     /// <summary>Format, codec, lossless, bitrate, sample rate, bit depth, channels, duration and size.</summary>
     AudioDetails = 16,
     Reasons = 32,
+    /// <summary>
+    /// The six columns there were before playlists. Saved settings store this name, so it must keep this meaning:
+    /// widening it would quietly add columns to choices saved by older versions.
+    /// </summary>
+    All = Artist | Song | Album | FullPath | AudioDetails | Reasons,
     /// <summary>The playlists a file came from; only playlist scans fill it.</summary>
     Playlists = 64,
-    All = Artist | Song | Album | FullPath | AudioDetails | Reasons | Playlists,
+    /// <summary>What a new install starts with: every column.</summary>
+    Default = All | Playlists,
 }
 
 public enum M3uEntryStyle
@@ -28,6 +34,6 @@ public sealed record OutputOptions
 {
     public bool WriteCsv { get; init; } = true;
     public bool WriteM3u { get; init; }
-    public CsvColumns CsvColumns { get; init; } = CsvColumns.All;
+    public CsvColumns CsvColumns { get; init; } = CsvColumns.Default;
     public M3uEntryStyle M3uStyle { get; init; } = M3uEntryStyle.FullPath;
 }

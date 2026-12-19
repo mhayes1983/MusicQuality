@@ -10,6 +10,7 @@
         WindowStartupLocation="CenterScreen">
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="Visible" />
+        <local:SpaceLeftConverter x:Key="SpaceLeft" />
         <Style TargetType="GroupBox" BasedOn="{StaticResource {x:Type GroupBox}}">
             <Setter Property="Margin" Value="0,0,0,10" />
             <Setter Property="Padding" Value="8" />
@@ -29,124 +30,130 @@
         </Style>
     </Window.Resources>
 
-    <Grid Margin="16">
+    <Grid x:Name="Root" Margin="16">
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- Kept compact: the window has a fixed default height, and anything taller here pushes the progress bar and results off the bottom. -->
-        <GroupBox IsEnabled="{Binding IsIdle}">
-            <GroupBox.Header>
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock Text="Scan" VerticalAlignment="Center" Margin="0,0,16,0" />
-                    <RadioButton GroupName="Mode" Content="A music folder" IsChecked="{Binding ScanFolderMode}" Margin="0,0,16,0" />
-                    <RadioButton GroupName="Mode" Content="Playlists (.m3u, .m3u8)" IsChecked="{Binding ScanPlaylists}" Margin="0" />
-                </StackPanel>
-            </GroupBox.Header>
-            <Grid>
-                <DockPanel Visibility="{Binding ScanFolderMode, Converter={StaticResource Visible}}">
-                    <Button DockPanel.Dock="Right" Content="Browse…" Margin="8,0,0,0" Command="{Binding BrowseScanFolderCommand}" />
-                    <TextBox Text="{Binding ScanFolder, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Folder to scan" />
-                </DockPanel>
-                <DockPanel Visibility="{Binding ScanPlaylists, Converter={StaticResource Visible}}">
-                    <UniformGrid DockPanel.Dock="Right" Columns="2" Rows="2" Margin="8,0,0,0" VerticalAlignment="Top">
-                        <Button Content="Add playlists…" Margin="0,0,4,4" HorizontalAlignment="Stretch" Command="{Binding AddPlaylistsCommand}" />
-                        <Button Content="Add folder…" Margin="0,0,0,4" HorizontalAlignment="Stretch" Command="{Binding AddPlaylistFolderCommand}"
-                                ToolTip="Adds every .m3u and .m3u8 playlist in a folder" />
-                        <Button Content="Remove" Margin="0,0,4,0" HorizontalAlignment="Stretch" Command="{Binding RemovePlaylistsCommand}"
-                                CommandParameter="{Binding SelectedItems, ElementName=PlaylistList}" />
-                        <Button Content="Clear" HorizontalAlignment="Stretch" Command="{Binding ClearPlaylistsCommand}" />
-                    </UniformGrid>
-                    <ListBox x:Name="PlaylistList" ItemsSource="{Binding Playlists}" SelectionMode="Extended" Height="80"
-                             AutomationProperties.Name="Playlists to scan">
-                        <ListBox.ItemContainerStyle>
-                            <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
-                                <Setter Property="Padding" Value="8,2" />
-                                <Setter Property="MinHeight" Value="0" />
-                            </Style>
-                        </ListBox.ItemContainerStyle>
-                    </ListBox>
-                </DockPanel>
-            </Grid>
-        </GroupBox>
-
-        <GroupBox Grid.Row="1" Header="Flag files that are…" IsEnabled="{Binding IsIdle}">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" />
-                </Grid.ColumnDefinitions>
-                <Grid.RowDefinitions>
-                    <RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition />
-                </Grid.RowDefinitions>
-
-                <CheckBox Content="Lossy, below (kbps)" IsChecked="{Binding CheckBitrate}" />
-                <ComboBox Grid.Column="1" ItemsSource="{x:Static local:MainViewModel.BitrateChoices}" SelectedItem="{Binding BitrateKbps}"
-                          IsEnabled="{Binding CheckBitrate}" AutomationProperties.Name="Minimum bitrate" />
-                <TextBlock Grid.Column="2" Margin="12,0,0,0" VerticalAlignment="Center" Opacity="0.7"
-                           Text="MP3, AAC, Ogg, Opus, WMA… VBR files are judged by their average bitrate." TextWrapping="Wrap" />
-
-                <CheckBox Grid.Row="1" Grid.ColumnSpan="3" Content="Lossy at any bitrate (everything that isn't FLAC, ALAC, WAV, AIFF, APE, WavPack or DSD)"
-                          IsChecked="{Binding FlagAllLossy}" />
-
-                <CheckBox Grid.Row="2" Content="Sample rate below (Hz)" IsChecked="{Binding CheckSampleRate}" />
-                <ComboBox Grid.Row="2" Grid.Column="1" ItemsSource="{x:Static local:MainViewModel.SampleRateChoices}" SelectedItem="{Binding SampleRateHz}"
-                          IsEnabled="{Binding CheckSampleRate}" AutomationProperties.Name="Minimum sample rate" />
-                <TextBlock Grid.Row="2" Grid.Column="2" Margin="12,0,0,0" VerticalAlignment="Center" Opacity="0.7"
-                           Text="Any format. CD quality is 44,100 Hz." />
-
-                <CheckBox Grid.Row="3" Content="Lossless, bit depth below" IsChecked="{Binding CheckBitDepth}" />
-                <ComboBox Grid.Row="3" Grid.Column="1" ItemsSource="{x:Static local:MainViewModel.BitDepthChoices}" SelectedItem="{Binding BitDepth}"
-                          IsEnabled="{Binding CheckBitDepth}" AutomationProperties.Name="Minimum bit depth" />
-                <TextBlock Grid.Row="3" Grid.Column="2" Margin="12,0,0,0" VerticalAlignment="Center" Opacity="0.7"
-                           Text="CD quality is 16-bit." />
-
-                <WrapPanel Grid.Row="4" Grid.ColumnSpan="3">
-                    <CheckBox Content="Unreadable or damaged files" IsChecked="{Binding IncludeUnreadable}" />
-                    <CheckBox Content="Songs in a playlist but missing from disk" IsChecked="{Binding IncludeMissing}" IsEnabled="{Binding ScanPlaylists}"
-                              ToolTip="Playlist scans only: listed as &quot;Not found&quot;" />
-                </WrapPanel>
-            </Grid>
-        </GroupBox>
-
-        <GroupBox Grid.Row="2" Header="Output" IsEnabled="{Binding IsIdle}">
+        <!--
+            The settings take what they need, but never so much that Scan, the progress bar, the status and some of the
+            results are pushed off the bottom: on a short window they scroll instead. The reserve is that space in DIPs.
+        -->
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False"
+                      MaxHeight="{Binding ActualHeight, ElementName=Root, Converter={StaticResource SpaceLeft}, ConverterParameter=200}">
             <StackPanel>
-                <WrapPanel>
-                    <CheckBox Content="CSV" FontWeight="SemiBold" Width="80" IsChecked="{Binding WriteCsv}" />
-                    <WrapPanel IsEnabled="{Binding WriteCsv}">
-                        <CheckBox Content="Artist" IsChecked="{Binding CsvArtist}" />
-                        <CheckBox Content="Song name" IsChecked="{Binding CsvSong}" />
-                        <CheckBox Content="Album" IsChecked="{Binding CsvAlbum}" />
-                        <CheckBox Content="Full path" IsChecked="{Binding CsvFullPath}" />
-                        <CheckBox Content="Audio details" IsChecked="{Binding CsvAudioDetails}"
-                                  ToolTip="Format, codec, lossless, bitrate, sample rate, bit depth, channels, duration and size" />
-                        <CheckBox Content="Reasons" IsChecked="{Binding CsvReasons}" />
-                        <CheckBox Content="Playlists" IsChecked="{Binding CsvPlaylists}" IsEnabled="{Binding ScanPlaylists}"
-                                  ToolTip="Which playlists each song is in (playlist scans only)" />
-                    </WrapPanel>
-                </WrapPanel>
-                <WrapPanel Margin="0,6,0,0">
-                    <CheckBox Content="M3U" FontWeight="SemiBold" Width="80" IsChecked="{Binding WriteM3u}" />
-                    <WrapPanel IsEnabled="{Binding WriteM3u}">
-                        <RadioButton GroupName="M3u" Content="Full path (a playlist players can open)" IsChecked="{Binding M3uFullPath}" />
-                        <RadioButton GroupName="M3u" Content="Artist - Song name (a list to work from)" IsChecked="{Binding M3uArtistSong}" />
-                    </WrapPanel>
-                </WrapPanel>
-                <DockPanel Margin="0,10,0,0">
-                    <TextBlock DockPanel.Dock="Left" Text="Save to" VerticalAlignment="Center" Width="80" />
-                    <Button DockPanel.Dock="Right" Content="Browse…" Margin="8,0,0,0" Command="{Binding BrowseOutputFolderCommand}" />
-                    <TextBox Text="{Binding OutputFolder, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Output folder" />
-                </DockPanel>
-            </StackPanel>
-        </GroupBox>
+                <GroupBox IsEnabled="{Binding IsIdle}">
+                    <GroupBox.Header>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Scan" VerticalAlignment="Center" Margin="0,0,16,0" />
+                            <RadioButton GroupName="Mode" Content="A music folder" IsChecked="{Binding ScanFolderMode}" Margin="0,0,16,0" />
+                            <RadioButton GroupName="Mode" Content="Playlists (.m3u, .m3u8)" IsChecked="{Binding ScanPlaylists}" Margin="0" />
+                        </StackPanel>
+                    </GroupBox.Header>
+                    <Grid>
+                        <DockPanel Visibility="{Binding ScanFolderMode, Converter={StaticResource Visible}}">
+                            <Button DockPanel.Dock="Right" Content="Browse…" Margin="8,0,0,0" Command="{Binding BrowseScanFolderCommand}" />
+                            <TextBox Text="{Binding ScanFolder, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Folder to scan" />
+                        </DockPanel>
+                        <DockPanel Visibility="{Binding ScanPlaylists, Converter={StaticResource Visible}}">
+                            <UniformGrid DockPanel.Dock="Right" Columns="2" Rows="2" Margin="8,0,0,0" VerticalAlignment="Top">
+                                <Button Content="Add playlists…" Margin="0,0,4,4" HorizontalAlignment="Stretch" Command="{Binding AddPlaylistsCommand}" />
+                                <Button Content="Add folder…" Margin="0,0,0,4" HorizontalAlignment="Stretch" Command="{Binding AddPlaylistFolderCommand}"
+                                        ToolTip="Adds every .m3u and .m3u8 playlist in a folder" />
+                                <Button Content="Remove" Margin="0,0,4,0" HorizontalAlignment="Stretch" Command="{Binding RemovePlaylistsCommand}"
+                                        CommandParameter="{Binding SelectedItems, ElementName=PlaylistList}" />
+                                <Button Content="Clear" HorizontalAlignment="Stretch" Command="{Binding ClearPlaylistsCommand}" />
+                            </UniformGrid>
+                            <ListBox x:Name="PlaylistList" ItemsSource="{Binding Playlists}" SelectionMode="Extended" Height="80"
+                                     AutomationProperties.Name="Playlists to scan">
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                                        <Setter Property="Padding" Value="8,2" />
+                                        <Setter Property="MinHeight" Value="0" />
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
+                            </ListBox>
+                        </DockPanel>
+                    </Grid>
+                </GroupBox>
 
-        <DockPanel Grid.Row="3" Margin="0,0,0,8">
+                <GroupBox Header="Flag files that are…" IsEnabled="{Binding IsIdle}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition />
+                        </Grid.RowDefinitions>
+
+                        <CheckBox Content="Lossy, below (kbps)" IsChecked="{Binding CheckBitrate}" />
+                        <ComboBox Grid.Column="1" ItemsSource="{x:Static local:MainViewModel.BitrateChoices}" SelectedItem="{Binding BitrateKbps}"
+                                  IsEnabled="{Binding CheckBitrate}" AutomationProperties.Name="Minimum bitrate" />
+                        <TextBlock Grid.Column="2" Margin="12,0,0,0" VerticalAlignment="Center" Opacity="0.7"
+                                   Text="MP3, AAC, Ogg, Opus, WMA… VBR files are judged by their average bitrate." TextWrapping="Wrap" />
+
+                        <CheckBox Grid.Row="1" Grid.ColumnSpan="3" Content="Lossy at any bitrate (everything that isn't FLAC, ALAC, WAV, AIFF, APE, WavPack or DSD)"
+                                  IsChecked="{Binding FlagAllLossy}" />
+
+                        <CheckBox Grid.Row="2" Content="Sample rate below (Hz)" IsChecked="{Binding CheckSampleRate}" />
+                        <ComboBox Grid.Row="2" Grid.Column="1" ItemsSource="{x:Static local:MainViewModel.SampleRateChoices}" SelectedItem="{Binding SampleRateHz}"
+                                  IsEnabled="{Binding CheckSampleRate}" AutomationProperties.Name="Minimum sample rate" />
+                        <TextBlock Grid.Row="2" Grid.Column="2" Margin="12,0,0,0" VerticalAlignment="Center" Opacity="0.7"
+                                   Text="Any format. CD quality is 44,100 Hz." />
+
+                        <CheckBox Grid.Row="3" Content="Lossless, bit depth below" IsChecked="{Binding CheckBitDepth}" />
+                        <ComboBox Grid.Row="3" Grid.Column="1" ItemsSource="{x:Static local:MainViewModel.BitDepthChoices}" SelectedItem="{Binding BitDepth}"
+                                  IsEnabled="{Binding CheckBitDepth}" AutomationProperties.Name="Minimum bit depth" />
+                        <TextBlock Grid.Row="3" Grid.Column="2" Margin="12,0,0,0" VerticalAlignment="Center" Opacity="0.7"
+                                   Text="CD quality is 16-bit." />
+
+                        <WrapPanel Grid.Row="4" Grid.ColumnSpan="3">
+                            <CheckBox Content="Unreadable or damaged files" IsChecked="{Binding IncludeUnreadable}" />
+                            <CheckBox Content="Songs in a playlist but missing from disk" IsChecked="{Binding IncludeMissing}" IsEnabled="{Binding ScanPlaylists}"
+                                      ToolTip="Playlist scans only: listed as &quot;Not found&quot;" />
+                        </WrapPanel>
+                    </Grid>
+                </GroupBox>
+
+                <GroupBox Header="Output" IsEnabled="{Binding IsIdle}">
+                    <StackPanel>
+                        <WrapPanel>
+                            <CheckBox Content="CSV" FontWeight="SemiBold" Width="80" IsChecked="{Binding WriteCsv}" />
+                            <WrapPanel IsEnabled="{Binding WriteCsv}">
+                                <CheckBox Content="Artist" IsChecked="{Binding CsvArtist}" />
+                                <CheckBox Content="Song name" IsChecked="{Binding CsvSong}" />
+                                <CheckBox Content="Album" IsChecked="{Binding CsvAlbum}" />
+                                <CheckBox Content="Full path" IsChecked="{Binding CsvFullPath}" />
+                                <CheckBox Content="Audio details" IsChecked="{Binding CsvAudioDetails}"
+                                          ToolTip="Format, codec, lossless, bitrate, sample rate, bit depth, channels, duration and size" />
+                                <CheckBox Content="Reasons" IsChecked="{Binding CsvReasons}" />
+                                <CheckBox Content="Playlists" IsChecked="{Binding CsvPlaylists}" IsEnabled="{Binding ScanPlaylists}"
+                                          ToolTip="Which playlists each song is in (playlist scans only)" />
+                            </WrapPanel>
+                        </WrapPanel>
+                        <WrapPanel Margin="0,6,0,0">
+                            <CheckBox Content="M3U" FontWeight="SemiBold" Width="80" IsChecked="{Binding WriteM3u}" />
+                            <WrapPanel IsEnabled="{Binding WriteM3u}">
+                                <RadioButton GroupName="M3u" Content="Full path (a playlist players can open)" IsChecked="{Binding M3uFullPath}" />
+                                <RadioButton GroupName="M3u" Content="Artist - Song name (a list to work from)" IsChecked="{Binding M3uArtistSong}" />
+                            </WrapPanel>
+                        </WrapPanel>
+                        <DockPanel Margin="0,10,0,0">
+                            <TextBlock DockPanel.Dock="Left" Text="Save to" VerticalAlignment="Center" Width="80" />
+                            <Button DockPanel.Dock="Right" Content="Browse…" Margin="8,0,0,0" Command="{Binding BrowseOutputFolderCommand}" />
+                            <TextBox Text="{Binding OutputFolder, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Output folder" />
+                        </DockPanel>
+                    </StackPanel>
+                </GroupBox>
+            </StackPanel>
+        </ScrollViewer>
+
+        <DockPanel Grid.Row="1" Margin="0,0,0,8">
             <Button DockPanel.Dock="Left" Content="Scan" MinWidth="100" Command="{Binding ScanCommand}" IsDefault="True"
                     Style="{DynamicResource AccentButtonStyle}" />
             <Button DockPanel.Dock="Left" Content="Cancel" MinWidth="100" Margin="8,0,0,0" Command="{Binding ScanCancelCommand}"
@@ -155,13 +162,13 @@
             <TextBlock Margin="12,0" VerticalAlignment="Center" Foreground="OrangeRed" Text="{Binding Problem}" TextWrapping="Wrap" />
         </DockPanel>
 
-        <StackPanel Grid.Row="4" Margin="0,0,0,8">
+        <StackPanel Grid.Row="2" Margin="0,0,0,8">
             <ProgressBar Height="6" Maximum="{Binding Found}" Value="{Binding Scanned}" IsIndeterminate="{Binding IsListing}"
                          Visibility="{Binding IsScanning, Converter={StaticResource Visible}}" />
             <TextBlock Margin="0,4,0,0" Text="{Binding Status}" TextWrapping="Wrap" />
         </StackPanel>
 
-        <DataGrid Grid.Row="5" ItemsSource="{Binding Results}" AutoGenerateColumns="False" IsReadOnly="True"
+        <DataGrid Grid.Row="3" ItemsSource="{Binding Results}" AutoGenerateColumns="False" IsReadOnly="True"
                   HeadersVisibility="Column" EnableRowVirtualization="True" EnableColumnVirtualization="True"
                   AutomationProperties.Name="Flagged files">
             <DataGrid.Columns>

@@ -78,13 +78,14 @@ public sealed class LibraryScanner(IAudioProbe probe, int maxParallelism = 4)
         var summary = await RunAsync(tally =>
         {
             var resolver = new PlaylistPathResolver();
-            var byPath = new Dictionary<string, Item>(StringComparer.OrdinalIgnoreCase);
-            var order = new List<Item>();
+
+            // First pass: read and resolve every entry, so the resolver learns where the server's paths live.
+            var entries = new List<PlaylistEntry>();
             foreach (var playlist in playlists)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                IReadOnlyList<string> entries;
-                try { entries = PlaylistReader.ReadEntries(playlist); }
+                IReadOnlyList<string> lines;
+                try { lines = PlaylistReader.ReadEntries(playlist); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
                 {
                     skippedPlaylists.Add(playlist);
@@ -93,34 +94,71 @@ public sealed class LibraryScanner(IAudioProbe probe, int maxParallelism = 4)
 
                 var name = Path.GetFileNameWithoutExtension(playlist);
                 var playlistFolder = Path.GetDirectoryName(Path.GetFullPath(playlist)) ?? "";
-                foreach (var entry in entries)
+                foreach (var line in lines)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    string path;
-                    bool exists;
-                    try { path = resolver.Resolve(entry, playlistFolder, out exists); }
-                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-                    {
-                        (path, exists) = (entry, false);
-                    }
-                    if (!AudioFormats.IsAudioFile(path)) continue;
-
-                    if (byPath.TryGetValue(path, out var known))
-                    {
-                        if (!known.Playlists!.Contains(name)) known.Playlists.Add(name);
-                        continue;
-                    }
-                    var item = new Item(path, [name], exists);
-                    byPath.Add(path, item);
-                    order.Add(item);
-                    Interlocked.Increment(ref exists ? ref tally.Found : ref tally.Missing);
+                    var path = Resolve(resolver, line, playlistFolder, out var exists);
+                    entries.Add(new(name, line, playlistFolder, path, exists));
+                    Interlocked.Increment(ref tally.Found); // entries read so far; set to the real count below
                     tally.Report(false);
                 }
             }
+
+            // Second pass: a missing song listed before the first found one came back as written ("/music/…"); now
+            // that the mapping is known, give it the path it would have here, so it reads right and isn't listed twice.
+            if (resolver.Mappings.Count > 0)
+            {
+                foreach (var entry in entries)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (entry.Exists || entry.Path != entry.Line) continue;
+                    entry.Path = Resolve(resolver, entry.Line, entry.PlaylistFolder, out var exists);
+                    entry.Exists = exists;
+                }
+            }
+
+            // Merge: a song in several playlists is checked once and names them all.
+            var byPath = new Dictionary<string, Item>(StringComparer.OrdinalIgnoreCase);
+            var order = new List<Item>();
+            foreach (var entry in entries)
+            {
+                if (!AudioFormats.IsAudioFile(entry.Path)) continue;
+                if (byPath.TryGetValue(entry.Path, out var known))
+                {
+                    if (!known.Playlists!.Contains(entry.Playlist)) known.Playlists.Add(entry.Playlist);
+                    continue;
+                }
+                var item = new Item(entry.Path, [entry.Playlist], entry.Exists);
+                byPath.Add(entry.Path, item);
+                order.Add(item);
+            }
+            Volatile.Write(ref tally.Found, order.Count(i => i.Exists));
+            Volatile.Write(ref tally.Missing, order.Count(i => !i.Exists));
             return order;
         }, criteria, progress, cancellationToken);
 
         return summary with { SkippedPlaylists = [.. skippedPlaylists] };
+    }
+
+    /// <summary>One line of one playlist, and where it points on this PC.</summary>
+    private sealed class PlaylistEntry(string playlist, string line, string playlistFolder, string path, bool exists)
+    {
+        public string Playlist { get; } = playlist;
+        public string Line { get; } = line;
+        public string PlaylistFolder { get; } = playlistFolder;
+        public string Path { get; set; } = path;
+        public bool Exists { get; set; } = exists;
+    }
+
+    /// <summary>A path the system can't use (a character Windows forbids, say) is a missing song, not a failed scan.</summary>
+    private static string Resolve(PlaylistPathResolver resolver, string line, string playlistFolder, out bool exists)
+    {
+        try { return resolver.Resolve(line, playlistFolder, out exists); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            exists = false;
+            return line;
+        }
     }
 
     /// <summary>Lists everything first, so progress can show a total, then checks the files in parallel.</summary>

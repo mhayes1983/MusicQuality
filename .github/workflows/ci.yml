@@ -25,3 +25,4 @@ jobs:
           dotnet-version: 11.0.x
       - run: dotnet build MusicQuality.slnx
       - run: dotnet test MusicQuality.Core.Tests/MusicQuality.Core.Tests.csproj --no-build
+      - run: dotnet test MusicQuality.Desktop.Tests/MusicQuality.Desktop.Tests.csproj --no-build

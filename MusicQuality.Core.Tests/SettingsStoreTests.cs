@@ -78,6 +78,17 @@ public class SettingsStoreTests
     }
 
     [Fact]
+    public void AllColumnsSavedByAnOlderVersionDontGainPlaylists()
+    {
+        using var folder = new TempFolder();
+        var settings = new SettingsStore(folder.File("settings.json", "{\"Output\": {\"CsvColumns\": \"All\"}}")).Load();
+
+        Assert.Equal(CsvColumns.Artist | CsvColumns.Song | CsvColumns.Album | CsvColumns.FullPath | CsvColumns.AudioDetails | CsvColumns.Reasons,
+            settings.Output.CsvColumns);
+        Assert.True(new OutputOptions().CsvColumns.HasFlag(CsvColumns.Playlists)); // new installs start with every column
+    }
+
+    [Fact]
     public void MissingCheckAppliesOnlyToPlaylistScans()
     {
         Assert.False(new AppSettings { ScanMode = ScanMode.Folder, IncludeMissing = true }.ToCriteria().IncludeMissing);

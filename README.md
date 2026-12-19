@@ -32,6 +32,7 @@ Windows 10 or 11. The release is a single self-contained `.exe`, so .NET doesn't
 ```bash
 dotnet build MusicQuality.slnx
 dotnet test MusicQuality.Core.Tests/MusicQuality.Core.Tests.csproj
+dotnet test MusicQuality.Desktop.Tests/MusicQuality.Desktop.Tests.csproj
 dotnet run --project MusicQuality.Desktop
 ```
 

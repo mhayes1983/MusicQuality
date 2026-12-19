@@ -33,13 +33,14 @@ public class PlaylistReaderTests
     }
 
     [Fact]
-    public void FallsBackToLatin1WhenNotUtf8()
+    public void FallsBackToWindows1252WhenNotUtf8()
     {
         using var folder = new TempFolder();
         var path = Path.Combine(folder.Path, "old.m3u");
-        File.WriteAllBytes(path, Encoding.Latin1.GetBytes(@"C:\Música\Beyoncé.mp3"));
+        // 0x92 is ’ and 0x96 is – in Windows-1252, but invisible control characters in Latin-1.
+        File.WriteAllBytes(path, [.. Encoding.ASCII.GetBytes(@"C:\M"), 0xFA, .. "sica\\Don"u8, 0x92, .. "t Stop "u8, 0x96, .. " Live.mp3"u8]);
 
-        Assert.Equal([@"C:\Música\Beyoncé.mp3"], PlaylistReader.ReadEntries(path));
+        Assert.Equal([@"C:\Música\Don’t Stop – Live.mp3"], PlaylistReader.ReadEntries(path));
     }
 
     [Theory]

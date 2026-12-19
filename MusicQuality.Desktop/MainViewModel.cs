@@ -220,7 +220,7 @@ public sealed partial class MainViewModel : ObservableObject
         IncludeUnreadable = s.IncludeUnreadable;
         WriteCsv = s.Output.WriteCsv;
         WriteM3u = s.Output.WriteM3u;
-        var columns = s.Output.CsvColumns == CsvColumns.None ? CsvColumns.All : s.Output.CsvColumns;
+        var columns = s.Output.CsvColumns == CsvColumns.None ? CsvColumns.Default : s.Output.CsvColumns;
         CsvArtist = columns.HasFlag(CsvColumns.Artist);
         CsvSong = columns.HasFlag(CsvColumns.Song);
         CsvAlbum = columns.HasFlag(CsvColumns.Album);
