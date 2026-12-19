@@ -23,6 +23,7 @@ public sealed class LibraryScanner(IAudioProbe probe, int maxParallelism = 4)
         int found = 0, scanned = 0, flagged = 0, unreadable = 0;
         var listingDone = false;
         var results = new ConcurrentBag<ScanResult>();
+        var skippedFolders = new List<string>();
 
         void Report(bool force)
         {
@@ -42,7 +43,7 @@ public sealed class LibraryScanner(IAudioProbe probe, int maxParallelism = 4)
             var files = await Task.Run(() =>
             {
                 var list = new List<string>();
-                foreach (var file in ListFiles(root))
+                foreach (var file in ListFiles(root, skippedFolders))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     if (!AudioFormats.IsAudioFile(file)) continue;
@@ -84,7 +85,8 @@ public sealed class LibraryScanner(IAudioProbe probe, int maxParallelism = 4)
         Report(true);
 
         var sorted = results.OrderBy(r => r.Info.Path, StringComparer.OrdinalIgnoreCase).ToList();
-        return new ScanSummary(sorted, scanned, unreadable, cancelled, clock.Elapsed);
+        lock (skippedFolders)
+            return new ScanSummary(sorted, scanned, unreadable, cancelled, clock.Elapsed, [.. skippedFolders]);
     }
 
     private static readonly EnumerationOptions OneLevel = new()
@@ -98,8 +100,11 @@ public sealed class LibraryScanner(IAudioProbe probe, int maxParallelism = 4)
     /// Every file under the folder, each real folder visited once. .NET's own recursion follows junctions and
     /// symbolic links blindly, so a link back to a parent folder would list the same files over and over. Here a
     /// linked folder is followed only if the folder it points to hasn't been listed already.
+    /// A folder that can't be opened goes into <paramref name="skipped"/> and the walk goes on. On a network share
+    /// this happens when a folder's real name isn't valid on Windows (a trailing dot or space, a colon…): the
+    /// server lists it under a mangled short name such as <c>LRETEW~2</c> that can't then be opened.
     /// </summary>
-    private static IEnumerable<string> ListFiles(string root)
+    private static IEnumerable<string> ListFiles(string root, List<string> skipped)
     {
         var rootPath = Path.GetFullPath(root);
         var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -112,16 +117,28 @@ public sealed class LibraryScanner(IAudioProbe probe, int maxParallelism = 4)
             if (!visited.Add(Path.TrimEndingDirectorySeparator(real)))
                 continue;
 
-            foreach (var file in Directory.EnumerateFiles(folder, "*", OneLevel))
+            // Read fully inside the try: a yield can't sit in a try with a catch.
+            string[] files;
+            var subfolders = new List<(string, string)>();
+            try
+            {
+                files = Directory.GetFiles(folder, "*", OneLevel);
+                foreach (var sub in new DirectoryInfo(folder).EnumerateDirectories("*", OneLevel))
+                {
+                    if (RealPath(sub, real) is { } subReal)
+                        subfolders.Add((sub.FullName, subReal));
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                lock (skipped) skipped.Add(folder);
+                continue;
+            }
+
+            foreach (var file in files)
                 yield return file;
 
             // Pushed in reverse so folders are listed in their natural order.
-            var subfolders = new List<(string, string)>();
-            foreach (var sub in new DirectoryInfo(folder).EnumerateDirectories("*", OneLevel))
-            {
-                if (RealPath(sub, real) is { } subReal)
-                    subfolders.Add((sub.FullName, subReal));
-            }
             for (var i = subfolders.Count - 1; i >= 0; i--)
                 pending.Push(subfolders[i]);
         }
